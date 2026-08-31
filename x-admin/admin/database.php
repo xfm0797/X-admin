@@ -36,6 +36,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // 只允许 SELECT 用于查询展示，其它写操作也允许但提示
         $sql_lower = strtolower($sql);
         $readonly = (strpos($sql_lower, 'select') === 0 || strpos($sql_lower,'pragma')===0);
+        // 写操作（含 DROP/DELETE/UPDATE 等）必须显式勾选确认，防误操作与 CSRF 放大
+        if (!$readonly && !post('confirm_write')) {
+            flash('err','执行写操作 SQL 前请勾选「我确认执行写操作」');
+            redirect('database.php');
+        }
         try {
             if ($readonly) {
                 $rows = db()->all($sql);
@@ -117,9 +122,12 @@ $sqlResult = $_SESSION['_sqlresult'] ?? null; unset($_SESSION['_sqlresult']);
   <form method="post">
     <?= Auth::csrfField() ?><input type="hidden" name="act" value="sql">
     <textarea name="sql" placeholder="SELECT * FROM contents LIMIT 10" style="min-height:90px;font-family:monospace"></textarea>
-    <div style="margin-top:8px;display:flex;gap:8px">
+    <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button class="btn btn-primary" type="submit">执行</button>
-      <span style="color:#9ca3af;font-size:12px;align-self:center">SELECT/PRAGMA 返回结果表，其它语句直接执行</span>
+      <label style="font-size:12px;color:#9ca3af;display:flex;gap:4px;align-items:center">
+        <input type="checkbox" name="confirm_write" value="1"> 我确认执行写操作（INSERT/UPDATE/DELETE/DROP 等，风险自负）
+      </label>
+      <span style="color:#9ca3af;font-size:12px">SELECT/PRAGMA 返回结果表，无需勾选</span>
     </div>
   </form>
 </div>
@@ -137,7 +145,10 @@ $sqlResult = $_SESSION['_sqlresult'] ?? null; unset($_SESSION['_sqlresult']);
         <td><?= e(date('Y-m-d H:i:s', filemtime($fp))) ?></td>
         <td class="t-center">
           <a class="btn-sm btn-ghost" href="db-download.php?f=<?= e(rawurlencode($b)) ?>">下载</a>
-          <a class="btn-sm btn-danger" data-confirm="确定删除备份 <?= e($b) ?> 吗？" href="db-delete.php?f=<?= e(rawurlencode($b)) ?>&token=<?= e(Auth::csrfToken()) ?>">删除</a>
+          <form method="post" action="db-delete.php" data-delete="确定删除备份 <?= e($b) ?> 吗？" style="display:inline">
+            <?= Auth::csrfField() ?><input type="hidden" name="f" value="<?= e($b) ?>">
+            <button class="btn-sm btn-danger" type="submit">删除</button>
+          </form>
         </td>
       </tr>
     <?php endforeach; ?>

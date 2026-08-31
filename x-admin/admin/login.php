@@ -4,8 +4,8 @@ require_once __DIR__ . '/../config.php';
 require_once SYSTEM_PATH . '/bootstrap.php';
 
 if (Auth::check()) {
-    $r = gp('redirect');
-    redirect($r ? $r : ADMIN_URL . '/index.php');
+    // 跳转目标做同源校验，防 open redirect（?redirect=https://evil.com）
+    redirect(Auth::safeRedirect(gp('redirect'), ADMIN_URL . '/index.php'));
 }
 
 $error = '';
@@ -22,8 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!Auth::login($u, $p)) {
             $error = '用户名或密码错误。';
         } else {
-            $r = gp('redirect');
-            redirect($r ? $r : ADMIN_URL . '/index.php');
+            redirect(Auth::safeRedirect(gp('redirect'), ADMIN_URL . '/index.php'));
         }
     }
 }
@@ -58,7 +57,6 @@ $site_title = setting('site_title', 'X-admin');
       </div>
       <button type="submit" class="btn btn-primary btn-block">登录</button>
     </form>
-    <p style="text-align:center;color:#9ca3af;font-size:12px;margin:20px 0 0">默认账户 admin / admin888，安装后请立即修改</p>
   </div>
 </div>
 </body>

@@ -29,8 +29,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($new1 !== $new2) { flash('err','两次输入的新密码不一致'); redirect('settings.php#account'); }
             $u = db()->one('SELECT * FROM users WHERE id=:id',[':id'=>(int)$CURRENT_USER['id']]);
             if (!$u || !password_verify($old, $u['password'])) { flash('err','原密码错误'); redirect('settings.php#account'); }
-            if (strlen($new1) < 6) { flash('err','新密码至少 6 位'); redirect('settings.php#account'); }
+            if (strlen($new1) < 8) { flash('err','新密码至少 8 位'); redirect('settings.php#account'); }
             db()->update('users',['password'=>password_hash($new1,PASSWORD_BCRYPT)],'id=:id',[':id'=>(int)$CURRENT_USER['id']]);
+            unset($_SESSION['weak_pwd']);   // 已改密，清除弱口令提醒
             flash('ok','密码已修改');
         }
         $nick = trim(post('nickname',''));
@@ -75,7 +76,7 @@ $s = function($k,$d=''){ return setting($k,$d); };
     <hr style="border:none;border-top:1px solid #eee;margin:16px 0">
     <div class="form-row"><label>原密码</label><input type="password" name="old_pass" placeholder="修改密码时填写"></div>
     <div class="grid grid-2">
-      <div class="form-row"><label>新密码 <span class="hint">（至少 6 位）</span></label><input type="password" name="new_pass"></div>
+      <div class="form-row"><label>新密码 <span class="hint">（至少 8 位）</span></label><input type="password" name="new_pass"></div>
       <div class="form-row"><label>确认新密码</label><input type="password" name="new_pass2"></div>
     </div>
     <button class="btn btn-primary" type="submit">更新账户</button>

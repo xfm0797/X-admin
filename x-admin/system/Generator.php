@@ -20,6 +20,9 @@ class StaticGenerator
     private $nav;
     private $perPage;
     private $assetsDir;
+    /** 分类/作者查询缓存（全量生成时避免每篇文章重复查库，消除 N+1） */
+    private $catCache = [];
+    private $authorCache = [];
     public  $log = [];
 
     public function __construct()
@@ -63,6 +66,7 @@ class StaticGenerator
         $safe(fn() => $this->generateRobots(),       'generateRobots');
         $safe(fn() => $this->generateSearchIndex(),  'generateSearchIndex');
         $safe(fn() => $this->generateSearch(),       'generateSearch');
+        $safe(fn() => $this->generate404(),          'generate404');
 
         hook()->fire('static.after', ['scope' => 'all', 'log' => &$this->log]);
         return $this->log;
@@ -159,10 +163,20 @@ class StaticGenerator
         $html = hook()->filter('static.html', $html, $tpl, $vars);
 
         if (HTML_MINIFY) {
+            // 先保护空白敏感区域（代码块/多行文本/脚本/样式），否则正则压缩会破坏 pre 代码块格式
+            $protected = [];
+            $html = preg_replace_callback('/<(pre|textarea|script|style)\b.*?<\/\1>/is', function ($m) use (&$protected) {
+                $protected[] = $m[0];
+                return "\x00XA_KEEP" . (count($protected) - 1) . "\x00";
+            }, $html);
             $html = preg_replace('/<!--(?!\[if).*?-->/s', '', $html);
             $html = preg_replace('/\s{2,}/', ' ', $html);
             $html = preg_replace('/>\s+</', '><', $html);
             $html = trim($html);
+            // 还原保护区
+            $html = preg_replace_callback('/\x00XA_KEEP(\d+)\x00/', function ($m) use ($protected) {
+                return $protected[(int)$m[1]];
+            }, $html);
         }
         return $html;
     }
@@ -377,9 +391,18 @@ class StaticGenerator
     /** 写单个内容页 */
     private function writeSingle($row, $type)
     {
-        $cat = $row['category_id'] ? db()->one('SELECT * FROM categories WHERE id=:id', [':id' => $row['category_id']]) : null;
+        // 分类/作者走请求内缓存（全量生成时同一分类/作者只查一次）
+        $cid = (int)($row['category_id'] ?? 0);
+        if ($cid && !array_key_exists($cid, $this->catCache)) {
+            $this->catCache[$cid] = db()->one('SELECT * FROM categories WHERE id=:id', [':id' => $cid]);
+        }
+        $cat = $cid ? ($this->catCache[$cid] ?: null) : null;
         $tags = db()->all("SELECT t.* FROM tags t JOIN content_tags ct ON ct.tag_id=t.id WHERE ct.content_id=:cid", [':cid' => $row['id']]);
-        $author = db()->one('SELECT nickname,username FROM users WHERE id=:id', [':id' => $row['author_id']]);
+        $aid = (int)($row['author_id'] ?? 0);
+        if (!array_key_exists($aid, $this->authorCache)) {
+            $this->authorCache[$aid] = db()->one('SELECT nickname,username FROM users WHERE id=:id', [':id' => $aid]);
+        }
+        $author = $this->authorCache[$aid] ?: null;
         // 上一篇/下一篇
         $prev = db()->one("SELECT slug,title FROM contents WHERE type='article' AND status='published' AND id<:id ORDER BY id DESC LIMIT 1", [':id' => $row['id']]);
         $next = db()->one("SELECT slug,title FROM contents WHERE type='article' AND status='published' AND id>:id ORDER BY id ASC LIMIT 1", [':id' => $row['id']]);
@@ -421,19 +444,26 @@ class StaticGenerator
     public function generateSitemap()
     {
         $base = $this->site['url'];
-        $urls = [$base . '/'];
-        $rows = db()->all("SELECT slug,updated_at FROM contents WHERE status='published'");
+        $urls = [['loc' => $base . '/', 'lastmod' => '']];
+        $rows = db()->all("SELECT type,slug,updated_at FROM contents WHERE status='published'");
         foreach ($rows as $r) {
-            $urls[] = $base . '/article/' . $r['slug'] . '.html';
+            // 按内容类型拼 URL：文章在 /article/，单页在 /page/
+            $dir = ($r['type'] === 'page') ? 'page' : 'article';
+            $urls[] = ['loc' => $base . '/' . $dir . '/' . $r['slug'] . '.html', 'lastmod' => $r['updated_at'] ?? ''];
         }
         $cats = db()->all("SELECT slug FROM categories");
-        foreach ($cats as $c) $urls[] = $base . '/category/' . $c['slug'] . '.html';
+        foreach ($cats as $c) $urls[] = ['loc' => $base . '/category/' . $c['slug'] . '.html', 'lastmod' => ''];
         $tags = db()->all("SELECT slug FROM tags");
-        foreach ($tags as $t) $urls[] = $base . '/tag/' . $t['slug'] . '.html';
+        foreach ($tags as $t) $urls[] = ['loc' => $base . '/tag/' . $t['slug'] . '.html', 'lastmod' => ''];
 
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
         foreach ($urls as $u) {
-            $xml .= '  <url><loc>' . e($u) . '</loc></url>' . "\n";
+            $xml .= '  <url><loc>' . e($u['loc']) . '</loc>';
+            if (!empty($u['lastmod'])) {
+                $ts = strtotime($u['lastmod']);
+                if ($ts) $xml .= '<lastmod>' . date('Y-m-d', $ts) . '</lastmod>';
+            }
+            $xml .= '</url>' . "\n";
         }
         $xml .= '</urlset>';
         $this->writeFile(CONTENT_PATH . '/sitemap.xml', $xml);
@@ -444,10 +474,15 @@ class StaticGenerator
     {
         $base = $this->site['url'];
         $items = db()->all("SELECT * FROM contents WHERE type='article' AND status='published' ORDER BY published_at DESC, id DESC LIMIT 20");
-        $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n<rss version=\"2.0\">\n<channel>\n";
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\">\n<channel>\n";
         $xml .= '<title>' . e($this->site['title']) . '</title><link>' . e($base) . '</link><description>' . e($this->site['description']) . '</description>' . "\n";
+        $xml .= '<atom:link href="' . e($base . '/rss.xml') . '" rel="self" type="application/rss+xml" />';
+        $xml .= '<lastBuildDate>' . date('r') . '</lastBuildDate>' . "\n";
         foreach ($items as $it) {
-            $xml .= '<item><title>' . e($it['title']) . '</title><link>' . e($base . '/article/' . $it['slug'] . '.html') . '</link><description>' . e($it['excerpt']) . '</description><pubDate>' . date('r', strtotime($it['published_at'] ?: $it['created_at'])) . '</pubDate></item>' . "\n";
+            $link = $base . '/article/' . $it['slug'] . '.html';
+            $xml .= '<item><title>' . e($it['title']) . '</title><link>' . e($link) . '</link>'
+                  . '<guid isPermaLink="true">' . e($link) . '</guid>'
+                  . '<description>' . e($it['excerpt']) . '</description><pubDate>' . date('r', strtotime($it['published_at'] ?: $it['created_at'])) . '</pubDate></item>' . "\n";
         }
         $xml .= '</channel></rss>';
         $this->writeFile(CONTENT_PATH . '/rss.xml', $xml);
@@ -488,7 +523,10 @@ class StaticGenerator
             // 纯文本：去标签、去脚本、压缩空白
             $text = strip_tags($r['content_html']);
             $text = preg_replace('/\s+/', ' ', $text);
-            $text = mb_substr($text, 0, 800); // 限制体积，够用于摘要命中
+            // 索引体积控制：默认 0 = 全文索引（与「全文检索」文档一致）；
+            // 大站可在 settings 表设置 search_text_limit（字符数）截断正文以控制 search-index.json 体积
+            $textLimit = (int)setting('search_text_limit', 0);
+            if ($textLimit > 0) $text = mb_substr($text, 0, $textLimit);
             $url = $r['type'] . '/' . rawurlencode($r['slug']) . '.html';
             $index[] = [
                 'title'    => $r['title'],
@@ -518,6 +556,15 @@ class StaticGenerator
         return $this->log;
     }
 
+    /** 生成 404.html（主题为 404.php 模板；Nginx/Apache/GitHub Pages 均可配置为错误页） */
+    public function generate404()
+    {
+        if (!is_file($this->themePath . '/404.php')) return $this->log;  // 主题无 404 模板则跳过
+        $html = $this->render('404.php', ['title' => '页面不存在', 'type' => '404']);
+        $this->writeFile(CONTENT_PATH . '/404.html', $html);
+        return $this->log;
+    }
+
     /** 智能增量生成：发布/更新单篇内容时，仅重建受影响的页面
      * @param int $contentId       内容 ID
      * @param string|null $oldSlug 旧别名（slug 变更时传入，用于清理旧静态文件）
@@ -530,8 +577,10 @@ class StaticGenerator
         $row = db()->one('SELECT * FROM contents WHERE id=:id', [':id' => (int)$contentId]);
         if (!$row) return [];
         $this->prepareDirs();
-        $this->copyAssets();
-
+        // 增量路径跳过资源全量重拷（rrmdir+rcopy 每篇一次开销大）；仅在资源缺失时补拷
+        if (!is_dir($this->assetsDir) || !is_file($this->assetsDir . '/style.css')) {
+            $this->copyAssets();
+        }
         // slug 变更：清理旧静态文件
         if ($oldSlug && $oldSlug !== $row['slug']) {
             $oldFile = CONTENT_PATH . '/' . $row['type'] . '/' . $oldSlug . '.html';

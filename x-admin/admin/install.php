@@ -8,18 +8,41 @@ require_once SYSTEM_PATH . '/bootstrap.php';
 
 $installed = false;
 try {
-    if (file_exists(DB_FILE)) {
+    // 安装锁文件优先：防止已安装系统被重复触发安装流程
+    if (file_exists(DATA_PATH . '/install.lock') || file_exists(DB_FILE)) {
         $t = db()->val("SELECT name FROM sqlite_master WHERE type='table' AND name='users'");
-        if ($t) $installed = true;
+        if ($t || file_exists(DATA_PATH . '/install.lock')) $installed = true;
     }
 } catch (Throwable $e) { /* 未安装 */ }
 
 $done = false;
 $error = '';
+$adminUser = DEFAULT_ADMIN_USER;
+$usingDefaultPass = true;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (post('act') === 'install')) {
     try {
-        if ($installed) throw new RuntimeException('系统已安装，如需重新安装请删除 data/xadmin.db。');
+        // 安装表单同样需要 CSRF 防护（安装前无登录态，session token 即可）
+        if (!Auth::csrfVerify(post('_csrf'))) {
+            throw new RuntimeException('表单已过期，请刷新页面重试。');
+        }
+        if ($installed) throw new RuntimeException('系统已安装，如需重新安装请删除 data/xadmin.db 与 data/install.lock。');
+
+        // 管理员账户：允许安装时自定义；留空则使用默认值并强提醒修改
+        $adminUser = trim(post('admin_user', '')) ?: DEFAULT_ADMIN_USER;
+        $adminPass = (string)post('admin_pass', '');
+        $adminPass2 = (string)post('admin_pass2', '');
+        $usingDefaultPass = ($adminPass === '');
+        if (!$usingDefaultPass) {
+            if ($adminPass !== $adminPass2) throw new RuntimeException('两次输入的管理员密码不一致。');
+            if (strlen($adminPass) < 8) throw new RuntimeException('管理员密码至少 8 位。');
+        } else {
+            $adminPass = DEFAULT_ADMIN_PASS;
+        }
+        if (!preg_match('/^[A-Za-z0-9_\-]{2,32}$/', $adminUser)) {
+            throw new RuntimeException('管理员用户名仅支持 2-32 位字母、数字、下划线、连字符。');
+        }
+
         // 连接（自动创建 db 文件）
         $pdo = Database::connect()->pdo();
 
@@ -27,9 +50,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (post('act') === 'install')) {
         $pdo->exec($schema);
 
         // 默认管理员
-        $hash = password_hash(DEFAULT_ADMIN_PASS, PASSWORD_BCRYPT);
+        $hash = password_hash($adminPass, PASSWORD_BCRYPT);
         $pdo->prepare("INSERT INTO users (username,password,nickname,email,role,status,created_at) VALUES (?,?,?,?,?,?,?)")
-            ->execute([DEFAULT_ADMIN_USER, $hash, '管理员', '', 'admin', 1, date('Y-m-d H:i:s')]);
+            ->execute([$adminUser, $hash, '管理员', '', 'admin', 1, date('Y-m-d H:i:s')]);
 
         // 默认设置
         $defaults = [
@@ -81,6 +104,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (post('act') === 'install')) {
             (new StaticGenerator())->generateAll();
         } catch (Throwable $ge) { $error .= '静态首页生成跳过：' . $ge->getMessage(); }
 
+        // 写入安装锁（防止重复安装），并提示删除安装脚本
+        @file_put_contents(DATA_PATH . '/install.lock', date('Y-m-d H:i:s') . ' installed' . "\n");
+
         $done = true;
     } catch (Throwable $e) {
         $error = $e->getMessage();
@@ -113,11 +139,11 @@ code{background:#f1f5f9;padding:1px 6px;border-radius:4px}
   <div class="hd"><h1>X-admin 安装向导</h1><p>版本 v<?php echo XA_VERSION; ?> · PHP + SQLite3 · MIT License</p></div>
   <div class="bd">
     <?php if ($installed && !$done): ?>
-      <div class="req">系统已安装完成。如需重新安装，请删除 <code>data/xadmin.db</code> 后刷新本页。</div>
+      <div class="req">系统已安装完成。如需重新安装，请删除 <code>data/xadmin.db</code> 与 <code>data/install.lock</code> 后刷新本页。<br>安全建议：删除或重命名 <code>x-admin/admin/install.php</code>。</div>
       <a class="btn" href="<?php echo ADMIN_URL; ?>/login.php">进入后台登录</a>
       <?php if ($error) echo '<div class="err">安装错误：' . e($error) . '</div>'; ?>
     <?php elseif ($done): ?>
-      <div class="ok">安装成功！默认管理员账户：<strong><?php echo DEFAULT_ADMIN_USER; ?></strong>，初始密码：<strong><?php echo DEFAULT_ADMIN_PASS; ?></strong><br><span style="font-size:13px;color:#666">请登录后立即修改默认密码。</span></div>
+      <div class="ok">安装成功！管理员账户：<strong><?php echo e($adminUser); ?></strong><?php if ($usingDefaultPass): ?>，初始密码：<strong><?php echo e(DEFAULT_ADMIN_PASS); ?></strong><br><span style="font-size:13px;color:#b91c1c">⚠️ 您正在使用默认密码，请登录后立即在【系统设置】修改！</span><?php endif; ?><br><span style="font-size:13px;color:#666">建议删除或重命名 <code>x-admin/admin/install.php</code> 安装脚本。</span></div>
       <a class="btn" href="<?php echo ADMIN_URL; ?>/login.php">立即登录后台</a>
       <?php if ($error) echo '<div class="err">' . e($error) . '</div>'; ?>
     <?php else: ?>
@@ -132,7 +158,16 @@ code{background:#f1f5f9;padding:1px 6px;border-radius:4px}
           <tr><th>uploads 目录</th><td><?php echo is_writable(UPLOADS_PATH) || @mkdir(UPLOADS_PATH,0755,true) ? '✓ 可写' : '✗ 不可写'; ?></td></tr>
         </table>
       </div>
-      <form method="post"><input type="hidden" name="act" value="install"><button class="btn" type="submit">开始安装</button></form>
+      <form method="post">
+        <input type="hidden" name="act" value="install">
+        <?php echo Auth::csrfField(); ?>
+        <table style="margin-bottom:16px">
+          <tr><th>管理员用户名</th><td><input type="text" name="admin_user" value="admin" style="width:100%;padding:8px;border:1px solid #ddd;border-radius:6px"></td></tr>
+          <tr><th>管理员密码</th><td><input type="password" name="admin_pass" placeholder="留空则使用默认密码（不推荐）" style="width:100%;padding:8px;border:1px solid #ddd;border-radius:6px"></td></tr>
+          <tr><th>确认密码</th><td><input type="password" name="admin_pass2" placeholder="至少 8 位" style="width:100%;padding:8px;border:1px solid #ddd;border-radius:6px"></td></tr>
+        </table>
+        <button class="btn" type="submit">开始安装</button>
+      </form>
     <?php endif; ?>
   </div>
   <div class="foot">X-admin v<?php echo XA_VERSION; ?> · 开源免费 MIT License</div>

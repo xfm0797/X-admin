@@ -163,10 +163,10 @@ class Markdown
     protected function inline($text) {
         $text = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
-        // 图片 ![alt](src "title")
+        // 图片 ![alt](src "title") —— 输出懒加载属性，文章多图时显著减少首屏请求
         $text = preg_replace_callback('/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/', function ($m) {
             $alt = $m[1]; $src = $m[2]; $t = $m[3] ?? '';
-            return '<img src="' . $src . '" alt="' . $alt . '"' . ($t !== '' ? ' title="' . $t . '"' : '') . ' />';
+            return '<img src="' . $src . '" alt="' . $alt . '" loading="lazy" decoding="async"' . ($t !== '' ? ' title="' . $t . '"' : '') . ' />';
         }, $text);
 
         // 链接 [text](url "title")

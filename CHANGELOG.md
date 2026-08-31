@@ -2,6 +2,38 @@
 
 本文件记录 X-admin 的版本演进与变更，按时间倒序排列。
 
+## v0.1.7 — 2026-08-31
+
+### 修复（Bug）
+- **文章保存多标签丢失**：`article-edit.php` 对逗号字符串形式的 `tag_ids` 误用 `(array)` 强转 + `intval`，导致无论选择几个标签都只保存第一个，改为 `explode` 拆分
+- **sitemap.xml 单页 URL 404**：`generateSitemap()` 未按内容类型区分，`page` 类型被拼成 `/article/{slug}.html`；同时补输出 `<lastmod>`
+- **build.php 输出目录校验可绕过**：`OUTPUT_DIR=.`、`OUTPUT_DIR=uploads` 等写法会绕过字符串相等校验导致 `rrmdir` 误删仓库/上传目录，改为 realpath 归一化 + 受保护路径黑名单
+- **后台跳转依赖 output_buffering**：各后台页面均为「先输出 HTML 头、后处理 POST 并 redirect」的结构，`output_buffering=Off` 环境下提交表单会得到半页白屏；`_init.php` 统一开启输出缓冲兜底
+
+### 安全
+- **登录 open redirect**：登录页 `redirect` 参数新增同源校验（`Auth::safeRedirect()`）
+- **登录限速持久化**：由 `$_SESSION` 计数（不带 cookie 即可绕过）改为按 IP+用户名写入 `data/throttle/` 文件
+- **SVG 上传消毒**：含 `<script>`/事件属性/外部引用/foreignObject 的 SVG 直接拒绝；`xml` 移出上传白名单（`<?xml-stylesheet?>` 可执行脚本）
+- **默认口令治理**：安装向导支持自定义管理员账密；登录页不再展示默认账密；使用默认密码登录后全后台顶部强提醒；改密最低长度提升为 8 位
+- **安装锁**：安装成功写入 `data/install.lock`，安装表单增加 CSRF 校验
+- **Session Cookie**：SameSite 不再仅限 HTTPS（HTTP 下设 Lax，HTTPS 下设 Strict）
+- **数据库管理**：写操作 SQL 需显式勾选确认；备份删除由 GET+URL token 改为 POST 表单（token 不再泄入 Referer/日志）
+- **SITE_URL / ADMIN_URL 自动推导**：Web 环境下未配置时按当前请求推导，减少部署必填项与断链
+
+### 性能与功能
+- 增量生成不再每次全量重拷主题资源（仅资源缺失时补拷）
+- `writeSingle()` 分类/作者查询加请求内缓存，消除全量生成的 N+1
+- 搜索索引默认改为全文索引（与文档「全文检索」一致），大站可用 `search_text_limit` 设置截断
+- `HTML_MINIFY` 开启时保护 `<pre>/<textarea>/<script>/<style>` 区域，不再破坏代码块
+- `Database::run()` 修正命名数组参数的 IN 展开（同步改写 SQL 占位符）
+- 新增全量生成 `404.html`（主题需含 `404.php`，内置三套主题均支持）
+- Markdown 图片输出自动带 `loading="lazy" decoding="async"`
+- RSS 增加 `<guid>`、`<lastBuildDate>`、`atom:link` 自引用
+- CI 工作流新增 `php -l` 全量语法检查，语法错误不再被部署上线
+- 清理仓库根目录遗留的 `index-2.html`
+
+---
+
 ## v0.1.6 — 2026-08-25
 
 ### 新增：GitHub Pages 自动部署

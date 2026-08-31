@@ -58,8 +58,9 @@ class Database
     /** 执行预处理查询，返回 PDOStatement */
     public function run($sql, $params = [])
     {
+        [$sql, $params] = self::expandParams($sql, $params);
         $stmt = $this->pdo->prepare($sql);
-        $stmt->execute(self::bindVal($params));
+        $stmt->execute($params);
         return $stmt;
     }
 
@@ -95,7 +96,7 @@ class Database
         return (int)$this->pdo->lastInsertId();
     }
 
-    /** 更新，返回受影响行数 */
+    /** 更新，返回受影响行数（$where 请统一使用命名占位符如 id=:id，勿与 ? 位置参数混用） */
     public function update($table, array $data, $where, $whereParams = [])
     {
         $set = [];
@@ -129,21 +130,33 @@ class Database
         return '"' . $name . '"';
     }
 
-    /** 绑定值处理（支持数组 IN 展开） */
-    private static function bindVal($params)
+    /** 参数预处理（支持数组 IN 展开，并同步改写 SQL 占位符）
+     *  - 命名数组：[':ids' => [1,2]] + SQL 中 :ids  →  改写为 :ids_0,:ids_1 并绑定
+     *  - 位置数组：[0 => [1,2]]（与 ? 配合）→ 按序展平合并
+     *  旧实现 bindVal() 只展开参数不改写 SQL，命名占位符传数组会直接报错，此处修正。
+     */
+    private static function expandParams($sql, $params)
     {
         $out = [];
         foreach ((array)$params as $k => $v) {
             if (is_array($v)) {
-                $i = 0;
-                foreach ($v as $vv) {
-                    $out[$k . '_' . ($i++)] = $vv;
+                if (!is_int($k)) {
+                    $nk = ltrim((string)$k, ':');
+                    $names = [];
+                    foreach (array_values($v) as $i => $vv) {
+                        $out[$nk . '_' . $i] = $vv;
+                        $names[] = ':' . $nk . '_' . $i;
+                    }
+                    // 空数组展开为 NULL，保证 IN (NULL) 语法合法（永不命中）
+                    $sql = str_replace(':' . $nk, $names ? implode(',', $names) : 'NULL', $sql);
+                } else {
+                    foreach ($v as $vv) $out[] = $vv;
                 }
             } else {
                 $out[$k] = $v;
             }
         }
-        return $out;
+        return [$sql, $out];
     }
 
     public static function fail($msg)

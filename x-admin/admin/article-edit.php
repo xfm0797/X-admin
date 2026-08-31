@@ -41,7 +41,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $seoT    = trim(post('seo_title',''));
     $seoK    = trim(post('seo_keywords',''));
     $seoD    = trim(post('seo_description',''));
-    $tagIds  = array_filter(array_map('intval', (array)post('tag_ids',[])));
+    // 前端传逗号分隔字符串（如 "1,2,3"），需先拆分再转 int
+    $tagIds  = array_filter(array_map('intval', explode(',', (string)post('tag_ids',''))));
 
     if ($title === '') { flash('err','请填写标题'); redirect('article-edit.php'.($id?'?id='.$id:'')); }
 

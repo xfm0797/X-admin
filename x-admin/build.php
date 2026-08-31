@@ -31,13 +31,31 @@ $repoRoot = str_replace('\\', '/', dirname(__DIR__));
 
 // 解析输出目录
 $outputDir = getenv('OUTPUT_DIR') ?: 'dist';
-$outputAbs = ($outputDir[0] === '/' || preg_match('#^[A-Z]:#i', $outputDir))
-    ? str_replace('\\', '/', $outputDir)
+// 规范化：去掉尾斜杠与 '.' 段，防止 'dist/'、'./dist' 等形式绕过校验
+$outputDir = rtrim(str_replace('\\', '/', $outputDir), '/');
+$outputDir = preg_replace('#/(\./)+#', '/', $outputDir);
+$outputAbs = (strpos($outputDir, '/') === 0 || preg_match('#^[A-Z]:#i', $outputDir))
+    ? $outputDir
     : $repoRoot . '/' . $outputDir;
 
-// 安全检查：输出目录不能是仓库根或代码目录，防止误删
-if ($outputAbs === $repoRoot || $outputAbs === str_replace('\\', '/', __DIR__)) {
-    fwrite(STDERR, "✗ 输出目录不能是仓库根或代码目录\n");
+// 安全检查：输出目录不能是仓库根/代码目录/受保护子目录，防止 rrmdir 误删
+// 用归一化后的路径比较，而不是字符串相等（'.'、'uploads'、'x-admin/..' 等写法全部拦截）
+$normalizedAbs = str_replace('\\', '/', (realpath($outputAbs) ?: $outputAbs));
+$norm = function ($p) { return str_replace('\\', '/', (realpath($p) ?: $p)); };
+$forbidden = [
+    $norm($repoRoot),                                   // 仓库根本身
+    $norm(__DIR__),                                     // x-admin 代码目录
+    $norm($repoRoot . '/uploads'),                      // 上传文件
+    $norm($repoRoot . '/assets'),                       // 静态资源
+    $norm($repoRoot . '/.git'),                         // Git 元数据
+];
+$isForbidden = in_array($normalizedAbs, $forbidden, true);
+// 也不能是仓库根的父级（OUTPUT_DIR=.. 之类）
+if (!$isForbidden && strpos($norm($repoRoot), $normalizedAbs . '/') === 0) {
+    $isForbidden = true;
+}
+if ($isForbidden || $normalizedAbs === '/' || preg_match('#^[A-Z]:$#i', $normalizedAbs)) {
+    fwrite(STDERR, "✗ 非法输出目录：{$outputDir}（不能是仓库根、代码目录、uploads/assets/.git 或其父级）\n");
     exit(1);
 }
 

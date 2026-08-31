@@ -9,12 +9,25 @@
 // ====== 站点基本配置 ======
 // 站点访问 URL（静态站点对外地址，末尾不带斜杠）
 // 部署后请改为你的实际域名，例如 https://example.com
+// Web 环境下未配置时自动从当前请求推导，减少部署必填项
 if (!defined('SITE_URL')) {
-    define('SITE_URL', 'http://localhost');
+    if (PHP_SAPI !== 'cli' && !empty($_SERVER['HTTP_HOST'])) {
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')
+            ? 'https' : 'http';
+        define('SITE_URL', $scheme . '://' . $_SERVER['HTTP_HOST']);
+    } else {
+        define('SITE_URL', 'http://localhost');
+    }
 }
-// 后台访问 URL（末尾不带斜杠）
+// 后台访问 URL（末尾不带斜杠）。Web 环境下自动推导：SITE_URL + 代码目录名 + /admin，
+// 无论入口是 admin/ 还是 admin/api/ 下的脚本都得到正确结果（目录改名也兼容）
 if (!defined('ADMIN_URL')) {
-    define('ADMIN_URL', 'http://localhost/x-admin/admin');
+    if (PHP_SAPI !== 'cli' && !empty($_SERVER['HTTP_HOST'])) {
+        define('ADMIN_URL', rtrim(SITE_URL, '/') . '/' . basename(str_replace('\\', '/', __DIR__)) . '/admin');
+    } else {
+        define('ADMIN_URL', 'http://localhost/x-admin/admin');
+    }
 }
 
 // ====== 路径配置（自动识别，一般无需修改）======

@@ -25,6 +25,8 @@ class Auth
         session_regenerate_id(true);
         $_SESSION['uid'] = (int)$row['id'];
         $_SESSION['login_at'] = time();
+        // 记录是否仍在使用默认弱口令，后台据此显示强提醒
+        $_SESSION['weak_pwd'] = (defined('DEFAULT_ADMIN_PASS') && $password === DEFAULT_ADMIN_PASS) ? 1 : 0;
         // 登录钩子
         hook()->fire('user.login', ['user' => $row]);
         self::$user = $row;
@@ -136,14 +138,47 @@ class Auth
         return str_replace(["\r","\n"], '', $uri);
     }
 
-    /** 登录失败计数（简单限速，5 分钟 5 次） */
+    /** 登录失败计数（按 IP+用户名 持久化限速，5 分钟 5 次）
+     *  注意：不能用 $_SESSION 计数——攻击者不带 session cookie 即可每次获得全新会话绕过限速，
+     *  防爆破必须服务端持久化（此处写入 data/throttle/ 文件，免建表、兼容旧安装）。
+     */
     public static function loginThrottle($username) {
-        $key = 'lf_' . md5($username . ($_SERVER['REMOTE_ADDR'] ?? ''));
-        $n = (int)($_SESSION[$key]['n'] ?? 0);
-        $t = (int)($_SESSION[$key]['t'] ?? 0);
-        if (time() - $t > 300) { $n = 0; }
+        $key = md5(strtolower((string)$username) . '|' . ($_SERVER['REMOTE_ADDR'] ?? ''));
+        $dir = DATA_PATH . '/throttle';
+        if (!is_dir($dir)) @mkdir($dir, 0755, true);
+        // 阻止 web 直连该目录（双保险，.htaccess 已拦 data/）
+        $ht = $dir . '/.htaccess';
+        if (!is_file($ht)) @file_put_contents($ht, "Require all denied\nDeny from all\n");
+        $file = $dir . '/' . $key . '.json';
+        $n = 0; $t = 0;
+        if (is_file($file)) {
+            $d = json_decode((string)@file_get_contents($file), true);
+            if (is_array($d)) { $n = (int)($d['n'] ?? 0); $t = (int)($d['t'] ?? 0); }
+        }
+        if (time() - $t > 300) $n = 0;   // 超过 5 分钟重置
         $n++;
-        $_SESSION[$key] = ['n' => $n, 't' => time()];
-        return $n > 5 ? false : true;
+        @file_put_contents($file, json_encode(['n' => $n, 't' => time()]), LOCK_EX);
+        // 顺手清理过期计数文件，避免目录膨胀
+        if ($n === 1) {
+            foreach (glob($dir . '/*.json') ?: [] as $f) {
+                if (filemtime($f) < time() - 3600) @unlink($f);
+            }
+        }
+        return $n <= 5;
+    }
+
+    /** 校验站内跳转目标（防 open redirect）：仅允许同源相对/绝对 URL */
+    public static function safeRedirect($url, $fallback) {
+        $url = (string)$url;
+        if ($url === '') return $fallback;
+        // 拒绝协议相对 //evil.com 与 CRLF
+        if (strpos($url, '//') === 0 || preg_match('/[\r\n]/', $url)) return $fallback;
+        // 相对路径直接放行
+        if ($url[0] === '/' || !preg_match('#^[a-z][a-z0-9+.-]*:#i', $url)) return $url;
+        // 绝对 URL 仅允许同源
+        $curHost = $_SERVER['HTTP_HOST'] ?? '';
+        $refHost = parse_url($url, PHP_URL_HOST);
+        if ($curHost && $refHost && strcasecmp($curHost, $refHost) === 0) return $url;
+        return $fallback;
     }
 }

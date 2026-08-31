@@ -6,6 +6,12 @@
 require_once __DIR__ . '/../config.php';
 require_once SYSTEM_PATH . '/bootstrap.php';
 
+// 输出缓冲：后台各页面目前是「先 admin_head() 输出，后处理 POST 并 redirect()」的结构，
+// 依赖 php.ini 的 output_buffering 才能正常跳转。在 output_buffering=Off 的环境
+// （部分 PHP-FPM 加固配置）会因 headers already sent 静默跳转失败、用户看到半页白屏。
+// 这里统一开启输出缓冲作为兜底；长期建议将各页面重构为「先处理 POST，后输出」的 PRG 模式。
+if (ob_get_level() === 0) ob_start();
+
 Auth::requireLogin();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') Auth::csrfGuard();
 
@@ -88,6 +94,10 @@ function admin_head($title = '管理后台') {
     </header>
     <div class="content">
 <?php
+    // 仍在使用默认密码时，每个后台页面顶部强提醒
+    if (!empty($_SESSION['weak_pwd'])) {
+        echo '<div class="alert err">⚠️ 安全警告：您仍在使用默认密码，攻击者可凭公开文档直接登录。请立即前往 <a href="settings.php" style="text-decoration:underline">系统设置</a> 修改密码！</div>';
+    }
 }
 
 /** 后台尾 */

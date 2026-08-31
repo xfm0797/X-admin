@@ -33,8 +33,9 @@ $orig = $f['name'];
 // 安全：验证扩展名
 $ext = strtolower(pathinfo($orig, PATHINFO_EXTENSION));
 $imgExt  = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'ico', 'bmp'];
+// xml 可从白名单移除：<?xml-stylesheet?> 可引入 XSLT 执行脚本，与 SVG 同属可执行标记
 $fileExt = ['pdf', 'zip', 'rar', '7z', 'txt', 'md', 'doc', 'docx', 'xls', 'xlsx',
-            'ppt', 'pptx', 'mp4', 'mp3', 'wav', 'csv', 'json', 'xml', 'tar', 'gz'];
+            'ppt', 'pptx', 'mp4', 'mp3', 'wav', 'csv', 'json', 'tar', 'gz'];
 $allowExt = array_merge($imgExt, $fileExt);
 
 if (!in_array($ext, $allowExt)) {
@@ -55,6 +56,17 @@ if ($isImage) {
     // SVG 的 MIME 可能是 text/xml，允许通过
     if ($ext !== 'svg' && !in_array($finfo, $imgMimes)) {
         json_out(['error' => '文件内容不是有效图片'], 400);
+    }
+}
+
+// 安全：SVG 内容消毒 —— SVG 是 XML 可携带 <script>/事件属性/外部引用，
+// 从同源 uploads/ 直出即构成存储型 XSS，必须剥离可执行内容
+if ($ext === 'svg') {
+    $svg = @file_get_contents($f['tmp_name']);
+    if ($svg === false) json_out(['error' => '文件读取失败'], 400);
+    // 出现可执行特征直接拒绝
+    if (preg_match('/<\s*(script|iframe|embed|object|foreignObject)\b|on\w+\s*=|javascript\s*:|xlink:href\s*=\s*["\']?\s*(?!#)/i', $svg)) {
+        json_out(['error' => 'SVG 包含可执行内容，已拒绝上传'], 400);
     }
 }
 

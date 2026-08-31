@@ -30,9 +30,10 @@ if (session_status() === PHP_SESSION_NONE) {
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
     ini_set('session.cookie_httponly', '1');
+    // SameSite 与传输层无关，HTTP 站点同样需要 CSRF 兜底（Lax 兼容性好，Strict 可能误伤外链跳转登录态）
+    ini_set('session.cookie_samesite', $https ? 'Strict' : 'Lax');
     if ($https) {
         ini_set('session.cookie_secure', '1');
-        ini_set('session.cookie_samesite', 'Strict');
     }
     session_start();
 }
