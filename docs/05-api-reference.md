@@ -1,5 +1,100 @@
 # API 与钩子参考
 
+## HTTP API（外部调用）
+
+后台提供 Bearer Token 认证的 JSON API，供外部系统读写内容、分类、标签、导航、友链、文件与站点设置。
+
+### 基础信息
+
+| 项 | 值 |
+| --- | --- |
+| 入口 | `https://<域名>/x-admin/api/index.php` |
+| 路由 | 查询参数 `?r=<资源>[/<id>]`，也支持 `/x-admin/api/v1/...` 路径形式 |
+| 认证 | `Authorization: Bearer <token>` 或 `X-API-Token: <token>` |
+| Token 获取 | 后台「系统设置 → API 访问」，首次打开自动生成，可重置（旧 Token 立即失效） |
+| 跨域 | `Access-Control-Allow-Origin: *`，`OPTIONS` 预检返回 204，不使用 Cookie 凭证 |
+| 请求体 | JSON（`Content-Type: application/json`）或表单；表单可用 `_method=PUT|DELETE` 模拟 |
+
+```bash
+curl -H "Authorization: Bearer <token>" \
+  "https://example.com/x-admin/api/index.php?r=contents&status=published&per_page=5"
+```
+
+### 响应格式
+
+```json
+{"ok": true, "data": {}}
+```
+
+```json
+{"ok": false, "error": {"status": 422, "code": "validation_error", "message": "缺少必填字段：title"}}
+```
+
+状态码：`400 参数错误`、`401 未配置/缺少 Token`、`403 Token 无效`、`404 资源不存在`、`405 方法不支持`、`409 冲突`、`422 校验失败`、`500 服务器错误`。
+
+### 接口清单
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `?r=site` | 站点设置与文章/单页/分类/标签/友链数量、总阅读量 |
+| GET | `?r=contents` | 内容列表，支持 `type`、`status`、`category_id`、`tag_id`、`q`、`page`、`per_page`（≤100） |
+| GET | `?r=contents/{id}` | 内容详情（含 `tags`） |
+| POST | `?r=contents` | 新建内容，必填 `title` |
+| PUT/PATCH | `?r=contents/{id}` | 部分更新，未提供字段保持原值；显式传 `slug` 才改 URL |
+| DELETE | `?r=contents/{id}` | 删除内容并清理静态文件、重建受影响列表页 |
+| GET/POST | `?r=categories` | 分类列表（含 `article_count`）/ 新建分类 |
+| GET/PUT/DELETE | `?r=categories/{id}` | 分类详情 / 更新 / 删除（有文章返回 409） |
+| GET/POST | `?r=tags` | 标签列表（含 `article_count`）/ 新建标签（重名 409） |
+| GET/PUT/DELETE | `?r=tags/{id}` | 标签详情 / 改名 / 删除（自动重建引用它的文章页） |
+| GET/POST | `?r=menus` | 导航菜单列表 / 新建（写操作触发全量重建） |
+| GET/PUT/DELETE | `?r=menus/{id}` | 菜单详情 / 更新 / 删除 |
+| GET/POST | `?r=links` | 友链列表 / 新建（`url` 必须 http/https） |
+| GET/PUT/DELETE | `?r=links/{id}` | 友链详情 / 更新 / 删除 |
+| GET/POST | `?r=uploads` | 文件列表 / `multipart` 上传（字段名 `file`，≤20MB） |
+| GET/DELETE | `?r=uploads/{id}` | 文件详情 / 删除（同时删除磁盘文件） |
+| GET/PUT | `?r=settings` | 站点设置读取 / 更新（白名单，不含 `api_token`） |
+| POST | `?r=generate` | 全量重建静态页，返回文件数与日志 |
+
+### 创建内容示例
+
+```bash
+curl -X POST "https://example.com/x-admin/api/index.php?r=contents" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+        "title": "API 实战",
+        "type": "article",
+        "status": "published",
+        "category_id": 1,
+        "content_md": "## 小标题\n\n正文 **加粗**",
+        "tags": ["api", "教程"]
+      }'
+```
+
+- `tags` 传标签名（不存在自动创建），`tag_ids` 传已有 ID；两者都不传则保持原关联
+- `GET` 列表默认按 `id DESC` 排序，返回 `items/total/page/per_page`
+
+### 上传示例
+
+```bash
+curl -X POST "https://example.com/x-admin/api/index.php?r=uploads" \
+  -H "Authorization: Bearer <token>" \
+  -F "file=@cover.png"
+```
+
+返回 `{"id": 12, "url": "uploads/2026/12/20261223xxxx-abc123.png", "path": "...", "name": "cover.png", "size": 10240, "mime": "image/png", "is_image": true}`
+
+### 可写的设置项
+
+`site_title`、`site_description`、`site_keywords`、`site_url`、`site_icp`、`site_footer`、`admin_email`、`site_status`、`posts_per_page`、`theme`。其他键（含 `api_token`）返回 422。
+
+### 行为约定
+
+- 写内容后自动增量生成：详情页、所属分类与标签页、首页、上一篇/下一篇邻居页、sitemap、rss、搜索索引
+- 仅 `published` 内容产出详情页，改回 `draft` 会删除对应静态文件
+- `menus`、`links` 的写操作会全量重建（导航与页脚出现在所有页面）
+- Token 即全权管理凭据，API 不区分角色权限；泄露后请在后台立即重置
+
 ## Database 类
 
 数据库操作封装，基于 PDO + SQLite3。通过 `db()` 全局函数获取单例。
