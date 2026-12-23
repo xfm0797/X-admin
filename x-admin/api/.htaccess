@@ -1,0 +1,18 @@
+# X-admin API 目录（Apache 配置）
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # CGI/FastCGI 下 Authorization 头默认不透传给 PHP，这里显式透传
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # 路径式路由：/x-admin/api/v1/contents/1 回落到入口脚本
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+<FilesMatch "\.(db|sqlite|sqlite3|log|sql)$">
+    Order allow,deny
+    Deny from all
+</FilesMatch>
