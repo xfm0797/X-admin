@@ -23,6 +23,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         set_setting('posts_per_page', (string)max(1, (int)post('posts_per_page',10)));
         flash('ok','生成设置已保存');
     }
+    elseif ($sec === 'api') {
+        if (post('act','') === 'api_reset') {
+            set_setting('api_token', bin2hex(random_bytes(24)));
+            flash('ok','API Token 已重置，旧 Token 立即失效');
+        }
+        redirect('settings.php#api');
+    }
     elseif ($sec === 'account') {
         $old = post('old_pass',''); $new1 = post('new_pass',''); $new2 = post('new_pass2','');
         if ($new1 !== '') {
@@ -42,6 +49,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $s = function($k,$d=''){ return setting($k,$d); };
+
+// API Token：尚未生成时自动创建，可在下方卡片中重置
+$apiToken = (string)setting('api_token','');
+if ($apiToken === '') {
+    $apiToken = bin2hex(random_bytes(24));
+    set_setting('api_token', $apiToken);
+}
+$apiBase = rtrim(str_replace('\\','/', dirname(dirname($_SERVER['SCRIPT_NAME'] ?? '/x-admin/admin'))), '/') . '/api/';
 ?>
 <div class="card">
   <h2>站点信息</h2>
@@ -90,5 +105,33 @@ $s = function($k,$d=''){ return setting($k,$d); };
     <button class="btn btn-primary" type="submit">保存</button>
     <a class="btn btn-success" href="generate.php">立即重新生成全部静态页</a>
   </form>
+</div>
+
+<div class="card" id="api">
+  <h2>API 访问</h2>
+  <p style="color:#6b7280;font-size:13px;margin:0 0 12px">外部系统可通过 Bearer Token 调用 JSON API（支持跨域）。接口前缀：<code><?= e($apiBase) ?></code></p>
+  <div class="form-row">
+    <label>访问 Token</label>
+    <input type="text" readonly value="<?= e($apiToken) ?>" onclick="this.select()" style="font-family:monospace">
+    <div class="hint">请求头任选其一：<code>Authorization: Bearer &lt;token&gt;</code> 或 <code>X-API-Token: &lt;token&gt;</code></div>
+  </div>
+  <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="section" value="api"><input type="hidden" name="act" value="api_reset">
+    <button class="btn btn-warn" type="submit" data-confirm="重置后旧 Token 立即失效，确定继续？">重置 Token</button>
+  </form>
+  <table style="margin-top:16px">
+    <thead><tr><th>方法</th><th>路径</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>GET</td><td><code>?r=site</code></td><td>站点信息与统计</td></tr>
+      <tr><td>GET/POST/PUT/DELETE</td><td><code>?r=contents[/id]</code></td><td>文章/单页查询与增删改</td></tr>
+      <tr><td>GET/POST/PUT/DELETE</td><td><code>?r=categories[/id]</code></td><td>分类管理</td></tr>
+      <tr><td>GET/POST/PUT/DELETE</td><td><code>?r=tags[/id]</code></td><td>标签管理</td></tr>
+      <tr><td>GET/POST/PUT/DELETE</td><td><code>?r=menus[/id]</code></td><td>导航菜单管理</td></tr>
+      <tr><td>GET/POST/PUT/DELETE</td><td><code>?r=links[/id]</code></td><td>友情链接管理</td></tr>
+      <tr><td>GET/POST/DELETE</td><td><code>?r=uploads[/id]</code></td><td>文件列表、上传（字段名 file）、删除</td></tr>
+      <tr><td>GET/PUT</td><td><code>?r=settings</code></td><td>站点设置读写</td></tr>
+      <tr><td>POST</td><td><code>?r=generate</code></td><td>全量重建静态页</td></tr>
+    </tbody>
+  </table>
+  <div class="hint">写操作会自动同步静态页面；请求体支持 JSON 与表单，响应统一为 <code>{"ok":true,"data":...}</code> 或 <code>{"ok":false,"error":{...}}</code>。</div>
 </div>
 <?php admin_foot();
