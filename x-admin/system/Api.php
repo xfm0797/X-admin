@@ -30,6 +30,7 @@ class Api
     /** 入口 */
     public static function run()
     {
+        self::harden();
         self::cors();
         self::$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
         self::$body   = self::parseBody();
@@ -39,13 +40,13 @@ class Api
         if (self::$method === 'POST' && in_array($override, ['PUT', 'PATCH', 'DELETE'], true)) {
             self::$method = $override;
         }
+        unset(self::$body['_method']);
 
         self::parseRoute();
 
         // CORS 预检请求不鉴权，直接返回
         if (self::$method === 'OPTIONS') {
-            http_response_code(204);
-            exit;
+            self::preflight();
         }
 
         self::requireAuth();
@@ -61,6 +62,65 @@ class Api
 
     // ==================== 基础设施 ====================
 
+    /**
+     * 响应隔离：任何 PHP 警告/插件输出都不能污染 JSON 响应，
+     * 否则 JS、Python、Go 等客户端会解析失败。
+     */
+    private static function harden()
+    {
+        ini_set('display_errors', '0');
+        if (!headers_sent()) header_remove('X-Powered-By');
+        ob_start();
+        register_shutdown_function([self::class, 'shutdown']);
+    }
+
+    /** 致命错误兜底：仍返回合法 JSON，而不是 HTML 错误页 */
+    public static function shutdown()
+    {
+        $err = error_get_last();
+        $fatal = $err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true);
+        if ($fatal) {
+            while (ob_get_level() > 0) ob_end_clean();
+            if (!headers_sent()) {
+                http_response_code(500);
+                header('Content-Type: application/json; charset=utf-8');
+            }
+            echo json_encode([
+                'ok'    => false,
+                'error' => ['status' => 500, 'code' => 'server_error',
+                            'message' => DEBUG_MODE ? $err['message'] : '服务器内部错误'],
+            ], self::jsonFlags());
+            return;
+        }
+        while (ob_get_level() > 0) ob_end_flush();
+    }
+
+    /** JSON 编码选项（容忍非 UTF-8 输入，避免返回空响应体） */
+    private static function jsonFlags()
+    {
+        $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+        if (defined('JSON_INVALID_UTF8_SUBSTITUTE')) $flags |= JSON_INVALID_UTF8_SUBSTITUTE;
+        if (defined('JSON_PARTIAL_OUTPUT_ON_ERROR')) $flags |= JSON_PARTIAL_OUTPUT_ON_ERROR;
+        return $flags;
+    }
+
+    /** 输出 JSON 并结束请求（先丢弃缓冲区中的杂散输出） */
+    private static function emit(array $payload, $status)
+    {
+        while (ob_get_level() > 0) ob_end_clean();
+        if (!headers_sent()) {
+            http_response_code($status);
+            header('Content-Type: application/json; charset=utf-8');
+            header('X-Content-Type-Options: nosniff');
+        }
+        $json = json_encode($payload, self::jsonFlags());
+        if ($json === false) {
+            $json = '{"ok":false,"error":{"status":500,"code":"encode_error","message":"响应编码失败"}}';
+        }
+        echo $json;
+        exit;
+    }
+
     /** 跨域响应头（API 仅使用令牌认证，不依赖 Cookie，因此允许任意来源） */
     private static function cors()
     {
@@ -68,6 +128,18 @@ class Api
         header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
         header('Access-Control-Allow-Headers: Authorization, Content-Type, X-API-Token, X-Requested-With, X-HTTP-Method-Override');
         header('Access-Control-Max-Age: 86400');
+        header('Vary: Origin, Access-Control-Request-Headers');
+    }
+
+    /** 预检请求：回显客户端要求的自定义头，避免任意前端语言的自定义头被拦截 */
+    private static function preflight()
+    {
+        $requested = (string)($_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'] ?? '');
+        if ($requested !== '' && !headers_sent()) {
+            header('Access-Control-Allow-Headers: ' . $requested);
+        }
+        http_response_code(204);
+        exit;
     }
 
     /** 解析路由段 */
@@ -102,7 +174,23 @@ class Api
                 if (is_array($tmp)) $data = $tmp;
             }
         }
-        return array_merge($_POST, $data);
+        return self::assertUtf8(array_merge($_POST, $data));
+    }
+
+    /**
+     * 请求体必须是合法 UTF-8：否则 PHP 的多字节正则返回 null，
+     * 会在内部触发 500，且不同语言客户端难以排查。
+     */
+    private static function assertUtf8(array $data)
+    {
+        foreach ($data as $k => $v) {
+            if (is_array($v)) {
+                self::assertUtf8($v);
+            } elseif (is_string($v) && $v !== '' && preg_match('//u', $v) !== 1) {
+                self::fail('请求体必须为 UTF-8 编码（字段：' . $k . '）', 400, 'invalid_encoding');
+            }
+        }
+        return $data;
     }
 
     /** 校验访问令牌 */
@@ -113,22 +201,38 @@ class Api
             self::fail('API Token 未配置，请先在后台「系统设置 → API 访问」中生成', 401);
         }
         $token = '';
-        $hdr = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+        $hdr   = self::headerValue('Authorization');
         if ($hdr !== '' && stripos($hdr, 'bearer ') === 0) {
             $token = trim(substr($hdr, 7));
         }
-        if ($token === '') $token = (string)($_SERVER['HTTP_X_API_TOKEN'] ?? '');
+        if ($token === '') $token = self::headerValue('X-API-Token');
         if ($token === '') self::fail('缺少访问令牌（Authorization: Bearer <token>）', 401);
         if (!hash_equals($expected, $token)) self::fail('访问令牌无效', 403);
+    }
+
+    /**
+     * 读取请求头，兼容 CGI/FastCGI 下 Authorization 未写入 $_SERVER 的服务器
+     * （Apache 需在 .htaccess 中透传，nginx 默认透传）
+     */
+    private static function headerValue($name)
+    {
+        $key = 'HTTP_' . strtoupper(str_replace('-', '_', $name));
+        $val = (string)($_SERVER[$key] ?? '');
+        if ($val === '' && $name === 'Authorization') {
+            $val = (string)($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+        }
+        if ($val === '' && function_exists('getallheaders')) {
+            foreach ((array)getallheaders() as $k => $v) {
+                if (strcasecmp($k, $name) === 0) { $val = (string)$v; break; }
+            }
+        }
+        return trim($val);
     }
 
     /** 成功响应 */
     public static function ok($data = null, $status = 200)
     {
-        http_response_code($status);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        exit;
+        self::emit(['ok' => true, 'data' => $data], $status);
     }
 
     /** 错误响应 */
@@ -136,19 +240,18 @@ class Api
     {
         $map = [400 => 'bad_request', 401 => 'unauthorized', 403 => 'forbidden', 404 => 'not_found',
                 405 => 'method_not_allowed', 409 => 'conflict', 422 => 'validation_error', 500 => 'server_error'];
-        http_response_code($status);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode([
+        self::emit([
             'ok'    => false,
             'error' => ['status' => $status, 'code' => $code ?: ($map[$status] ?? 'error'), 'message' => $message],
-        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        exit;
+        ], $status);
     }
 
     /** 限制请求方法 */
     private static function allow(array $methods)
     {
         if (!in_array(self::$method, $methods, true)) {
+            $allowed = array_values(array_unique(array_merge($methods, ['OPTIONS'])));
+            if (!headers_sent()) header('Allow: ' . implode(', ', $allowed));
             self::fail('不支持的请求方法：' . self::$method, 405);
         }
     }
