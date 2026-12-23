@@ -17,23 +17,8 @@ $total_views   = (int)db()->val("SELECT COALESCE(SUM(views),0) FROM contents WHE
 $recent = db()->all("SELECT id,title,slug,status,views,published_at,created_at FROM contents WHERE type='article' ORDER BY id DESC LIMIT 8");
 
 $db_size = is_file(DB_FILE) ? size_h(filesize(DB_FILE)) : '0 B';
-$content_files = 0;
-if (is_dir(CONTENT_PATH)) {
-    // 仅统计静态生成器产出的文件，排除 uploads（用户上传）、docs/code-wiki（文档）等非生成目录
-    $skipDirs = ['uploads', 'docs', 'code-wiki', 'node_modules', '.git'];
-    $it = new RecursiveIteratorIterator(
-        new RecursiveCallbackFilterIterator(
-            new RecursiveDirectoryIterator(CONTENT_PATH, FilesystemIterator::SKIP_DOTS),
-            function ($file) use ($skipDirs) {
-                if ($file->isDir()) return !in_array($file->getFilename(), $skipDirs);
-                return true;
-            }
-        )
-    );
-    foreach ($it as $f) {
-        if ($f->isFile()) $content_files++;
-    }
-}
+// 仅统计静态生成器产出的文件，排除 uploads（用户上传）、x-admin（后台源码）、文档与版本库目录
+$content_files = dir_stats(CONTENT_PATH, ['uploads', 'x-admin', 'docs', 'code-wiki', 'node_modules', '.git'])['files'];
 ?>
 <div class="stats">
   <div class="stat"><div class="num"><?= $article_cnt ?></div><div class="lbl">文章（发布 <?= $pub_cnt ?> / 草稿 <?= $draft_cnt ?>）</div></div>

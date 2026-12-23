@@ -138,6 +138,24 @@ function size_h($b) {
     return round($b, 2) . ' ' . $u[$i];
 }
 
+/** 统计目录下的文件数与总大小（可排除指定名称的子目录） */
+function dir_stats($dir, array $skipDirs = []) {
+    $out = ['files' => 0, 'size' => 0];
+    if (!is_dir($dir)) return $out;
+    $it = new RecursiveIteratorIterator(
+        new RecursiveCallbackFilterIterator(
+            new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+            function ($file) use ($skipDirs) {
+                return !$file->isDir() || !in_array($file->getFilename(), $skipDirs, true);
+            }
+        )
+    );
+    foreach ($it as $f) {
+        if ($f->isFile()) { $out['files']++; $out['size'] += $f->getSize(); }
+    }
+    return $out;
+}
+
 /** 当前请求 URL */
 function here() {
     $p = $_SERVER['REQUEST_URI'] ?? '/';

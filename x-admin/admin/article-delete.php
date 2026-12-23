@@ -12,5 +12,5 @@ db()->run('DELETE FROM content_tags WHERE content_id=:id', [':id'=>$id]);
 db()->delete('contents', 'id=:id', [':id'=>$id]);
 // 智能清理静态文件并重建受影响列表页（首页/分类/标签/邻居/索引/RSS/Sitemap）
 try { (new StaticGenerator())->deleteContent($row); } catch (Throwable $e) {}
-flash('ok','已删除：'.e($row['title']));
+flash('ok','已删除：'.$row['title']);
 redirect('articles.php');

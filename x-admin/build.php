@@ -35,11 +35,24 @@ $outputAbs = ($outputDir[0] === '/' || preg_match('#^[A-Z]:#i', $outputDir))
     ? str_replace('\\', '/', $outputDir)
     : $repoRoot . '/' . $outputDir;
 
-// 安全检查：输出目录不能是仓库根或代码目录，防止误删
-if ($outputAbs === $repoRoot || $outputAbs === str_replace('\\', '/', __DIR__)) {
-    fwrite(STDERR, "✗ 输出目录不能是仓库根或代码目录\n");
+// 规范化输出路径（目标目录可能尚不存在，则对父目录 realpath 后拼接，消除 .. 与 .）
+$outputReal = realpath($outputAbs);
+if ($outputReal === false) {
+    $parent = realpath(dirname($outputAbs));
+    $outputReal = $parent !== false ? str_replace('\\', '/', $parent) . '/' . basename($outputAbs) : $outputAbs;
+}
+$rootReal = realpath($repoRoot) ?: $repoRoot;
+$codeReal = realpath(__DIR__) ?: __DIR__;
+
+// 安全检查：必须位于仓库内，且不能是仓库根或 x-admin 代码目录及其子目录，防止误删
+if ($outputReal === $rootReal
+    || $outputReal === $codeReal
+    || strpos($outputReal . '/', $rootReal . '/') !== 0
+    || strpos($outputReal . '/', $codeReal . '/') === 0) {
+    fwrite(STDERR, "✗ 输出目录必须位于仓库内，且不能是仓库根或 x-admin 代码目录：{$outputReal}\n");
     exit(1);
 }
+$outputAbs = $outputReal;
 
 // 站点 URL
 $siteUrl = rtrim(getenv('SITE_URL') ?: 'http://localhost', '/');
