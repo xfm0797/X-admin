@@ -19,13 +19,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && post('act') === 'generate') {
     }
 }
 
-// 当前静态文件统计
-$contentFiles = 0; $contentSize = 0;
-if (is_dir(CONTENT_PATH)) {
-    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(CONTENT_PATH, FilesystemIterator::SKIP_DOTS)) as $f) {
-        if ($f->isFile()) { $contentFiles++; $contentSize += $f->getSize(); }
-    }
-}
+// 当前静态文件统计（排除后台源码、上传文件与文档目录）
+$stats = dir_stats(CONTENT_PATH, ['uploads', 'x-admin', 'docs', 'code-wiki', 'node_modules', '.git']);
+$contentFiles = $stats['files']; $contentSize = $stats['size'];
 $dbSize = is_file(DB_FILE) ? size_h(filesize(DB_FILE)) : '0 B';
 ?>
 <div class="grid grid-2">

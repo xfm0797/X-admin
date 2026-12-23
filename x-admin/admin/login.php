@@ -4,8 +4,7 @@ require_once __DIR__ . '/../config.php';
 require_once SYSTEM_PATH . '/bootstrap.php';
 
 if (Auth::check()) {
-    $r = gp('redirect');
-    redirect($r ? $r : ADMIN_URL . '/index.php');
+    redirect(Auth::safeRedirectTarget(gp('redirect'), ADMIN_URL . '/index.php'));
 }
 
 $error = '';
@@ -22,8 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!Auth::login($u, $p)) {
             $error = '用户名或密码错误。';
         } else {
-            $r = gp('redirect');
-            redirect($r ? $r : ADMIN_URL . '/index.php');
+            redirect(Auth::safeRedirectTarget(gp('redirect'), ADMIN_URL . '/index.php'));
         }
     }
 }

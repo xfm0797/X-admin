@@ -136,6 +136,21 @@ class Auth
         return str_replace(["\r","\n"], '', $uri);
     }
 
+    /** 校验跳转目标：只允许站内相对路径或同源绝对 URL，否则返回 $fallback（防开放重定向） */
+    public static function safeRedirectTarget($url, $fallback = '/') {
+        $url = str_replace(["\r", "\n"], '', trim((string)$url));
+        if ($url === '') return $fallback;
+        // 站内相对路径：以单个 / 开头，排除 // 与 /\ 这类协议相对写法
+        if ($url[0] === '/' && !in_array($url[1] ?? '', ['/', '\\'], true)) return $url;
+        // 绝对 URL：host 必须与当前站点一致，通过后降级为路径
+        $p = parse_url($url);
+        if (!$p || empty($p['host'])) return $fallback;
+        $host = strtolower($p['host'] . (isset($p['port']) ? ':' . $p['port'] : ''));
+        if ($host !== strtolower($_SERVER['HTTP_HOST'] ?? '')) return $fallback;
+        $path = $p['path'] ?? '/';
+        return $path . (isset($p['query']) ? '?' . $p['query'] : '');
+    }
+
     /** 登录失败计数（简单限速，5 分钟 5 次） */
     public static function loginThrottle($username) {
         $key = 'lf_' . md5($username . ($_SERVER['REMOTE_ADDR'] ?? ''));

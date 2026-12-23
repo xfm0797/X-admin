@@ -159,9 +159,18 @@ class StaticGenerator
         $html = hook()->filter('static.html', $html, $tpl, $vars);
 
         if (HTML_MINIFY) {
+            // 先保护代码块，避免空白折叠破坏 <pre> 内的换行与缩进
+            $pre = [];
+            $html = preg_replace_callback('#<pre\b[^>]*>.*?</pre>#is', function ($m) use (&$pre) {
+                $pre[] = $m[0];
+                return "\x00PRE" . (count($pre) - 1) . "\x00";
+            }, $html);
             $html = preg_replace('/<!--(?!\[if).*?-->/s', '', $html);
             $html = preg_replace('/\s{2,}/', ' ', $html);
             $html = preg_replace('/>\s+</', '><', $html);
+            $html = preg_replace_callback('/\x00PRE(\d+)\x00/', function ($m) use ($pre) {
+                return $pre[(int)$m[1]];
+            }, $html);
             $html = trim($html);
         }
         return $html;
@@ -422,9 +431,10 @@ class StaticGenerator
     {
         $base = $this->site['url'];
         $urls = [$base . '/'];
-        $rows = db()->all("SELECT slug,updated_at FROM contents WHERE status='published'");
+        $rows = db()->all("SELECT type,slug,updated_at FROM contents WHERE status='published'");
         foreach ($rows as $r) {
-            $urls[] = $base . '/article/' . $r['slug'] . '.html';
+            $type = $r['type'] === 'page' ? 'page' : 'article';
+            $urls[] = $base . '/' . $type . '/' . rawurlencode($r['slug']) . '.html';
         }
         $cats = db()->all("SELECT slug FROM categories");
         foreach ($cats as $c) $urls[] = $base . '/category/' . $c['slug'] . '.html';
@@ -589,12 +599,11 @@ class StaticGenerator
     public function deleteContent(array $row)
     {
         $this->prepareDirs();
-        // 删除该内容静态文件（含分页变体，简单处理：删除 slug 开头的文件）
+        // 删除该内容静态文件（详情页文件名与 slug 完全对应，不能按前缀匹配，避免误删同前缀的其他文章）
         $dir = CONTENT_PATH . '/' . $row['type'];
         $slug = $row['slug'] ?? '';
-        if ($slug && is_dir($dir)) {
-            foreach (glob($dir . '/' . preg_quote($slug, '/') . '*.html') as $f) @unlink($f);
-        }
+        $file = $dir . '/' . $slug . '.html';
+        if ($slug && is_file($file)) @unlink($file);
         // 重建受影响列表（独立异常保护）
         $safe = function(callable $fn, string $label) {
             try { $fn(); } catch (Throwable $e) { $this->log[] = "[skip] $label: " . $e->getMessage(); }

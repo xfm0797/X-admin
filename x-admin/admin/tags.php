@@ -21,19 +21,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->update('tags',['name'=>$name], 'id=:id',[':id'=>$id]); flash('ok','已重命名');
             // 标签名变化影响文章页标签展示与搜索索引
             $gen = new StaticGenerator();
-            try { $gen->generateTags($id); $gen->generateSearchIndex(); } catch(Throwable $e){}
+            try {
+                $gen->generateTags($id);
+                // 引用该标签的文章页需要重建，否则仍显示旧标签名
+                foreach (db()->all('SELECT content_id FROM content_tags WHERE tag_id=:id', [':id'=>$id]) as $cr) {
+                    $gen->generateArticles((int)$cr['content_id']);
+                }
+                $gen->generateSearchIndex();
+            } catch(Throwable $e){}
         }
         redirect('tags.php');
     }
     if ($act === 'delete') {
         $id = (int)post('id',0);
         $t = db()->one('SELECT * FROM tags WHERE id=:id',[':id'=>$id]);
+        // 先记录引用该标签的文章，删除关联后再重建它们的详情页
+        $affected = array_column(db()->all('SELECT content_id FROM content_tags WHERE tag_id=:id',[':id'=>$id]), 'content_id');
         db()->run('DELETE FROM content_tags WHERE tag_id=:id',[':id'=>$id]);
         db()->delete('tags','id=:id',[':id'=>$id]);
         if ($t) { foreach (glob(CONTENT_PATH.'/tag/'.preg_quote($t['slug'],'/').'*.html') as $f) @unlink($f); }
-        // 重建首页/Sitemap/RSS/搜索索引
+        // 重建首页/Sitemap/RSS/搜索索引，以及原引用该标签的文章页
         $gen = new StaticGenerator();
-        try { $gen->generateIndex(); $gen->generateSitemap(); $gen->generateRss(); $gen->generateSearchIndex(); } catch(Throwable $e){}
+        try {
+            foreach ($affected as $cid) $gen->generateArticles((int)$cid);
+            $gen->generateIndex(); $gen->generateSitemap(); $gen->generateRss(); $gen->generateSearchIndex();
+        } catch(Throwable $e){}
         flash('ok','标签已删除'); redirect('tags.php');
     }
 }

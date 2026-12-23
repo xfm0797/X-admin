@@ -36,6 +36,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $gen = new StaticGenerator();
         try {
             $gen->generateCategories($id ?: null);
+            // 分类名/slug 变化会影响该分类下文章页中的分类链接与名称，逐篇重建
+            if ($id) {
+                foreach (db()->all("SELECT id FROM contents WHERE type='article' AND category_id=:c", [':c' => $id]) as $ar) {
+                    $gen->generateArticles((int)$ar['id']);
+                }
+            }
             // 分类变化影响首页列表（分类名）、Sitemap、RSS、搜索索引
             $gen->generateIndex();
             $gen->generateSitemap();
