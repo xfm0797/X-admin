@@ -1,0 +1,52 @@
+package com.xadmin.android.core
+
+import android.content.Context
+import com.xadmin.android.core.network.ApiClient
+import com.xadmin.android.core.network.XAdminApi
+import com.xadmin.android.core.network.mock.MockXAdminApi
+import com.xadmin.android.core.storage.SessionManager
+import com.xadmin.android.data.repository.AuthRepository
+import kotlinx.coroutines.flow.MutableSharedFlow
+
+/**
+ * 手动依赖注入容器（不引入 Hilt）。
+ * 服务器地址或 token 变化后调用 resetApi()，下次取用会重建 Retrofit。
+ */
+class AppContainer(context: Context) {
+
+    companion object {
+        /** TODO(后端)：登录/信封/媒体等契约就绪后置为 false，即切换真实后端 */
+        const val USE_MOCK = true
+    }
+
+    val sessionManager = SessionManager(context)
+
+    /** 401 事件：AppNavHost 收集后跳登录页并清空返回栈 */
+    val sessionExpired = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    private val mockApi = MockXAdminApi()
+
+    @Volatile private var realApi: Pair<String, XAdminApi>? = null
+
+    fun api(): XAdminApi {
+        if (USE_MOCK) return mockApi
+        val server = sessionManager.server()
+        realApi?.let { if (it.first == server) return it.second }
+        val created = ApiClient.create(
+            server = server,
+            tokenProvider = { sessionManager.token() },
+            onUnauthorized = {
+                sessionManager.clearAsync()
+                sessionExpired.tryEmit(Unit)
+            },
+        )
+        realApi = server to created
+        return created
+    }
+
+    fun resetApi() {
+        realApi = null
+    }
+
+    val authRepository: AuthRepository by lazy { AuthRepository(this) }
+}

@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             XAdminTheme {
-                AppNavHost()
+                AppNavHost(container = (application as XAdminApp).container)
             }
         }
     }
