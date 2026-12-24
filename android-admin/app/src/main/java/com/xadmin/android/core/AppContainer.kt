@@ -5,7 +5,11 @@ import com.xadmin.android.core.network.ApiClient
 import com.xadmin.android.core.network.XAdminApi
 import com.xadmin.android.core.network.mock.MockXAdminApi
 import com.xadmin.android.core.storage.SessionManager
+import com.xadmin.android.data.local.AppDatabase
 import com.xadmin.android.data.repository.AuthRepository
+import com.xadmin.android.data.repository.ContentRepository
+import com.xadmin.android.data.repository.MediaRepository
+import com.xadmin.android.data.repository.TaxonomyRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
@@ -49,4 +53,9 @@ class AppContainer(context: Context) {
     }
 
     val authRepository: AuthRepository by lazy { AuthRepository(this) }
+    val contentRepository: ContentRepository by lazy { ContentRepository(this) }
+    val taxonomyRepository: TaxonomyRepository by lazy { TaxonomyRepository(this) }
+    val mediaRepository: MediaRepository by lazy { MediaRepository(this) }
+
+    val database: AppDatabase by lazy { AppDatabase.get(context) }
 }

@@ -13,14 +13,18 @@ sealed class Route(val route: String) {
     data object Articles : Route("articles")
 
     /**
-     * 文章编辑：新建时不传 id，编辑时传文章 id。
-     * 使用可选 query 参数，route 形如 article/edit?id=12
+     * 文章编辑：新建时不传 id，编辑时传文章 id；打开本地离线草稿时传 draft。
+     * route 形如 article/edit?id=12 或 article/edit?draft=3
      */
-    data object ArticleEdit : Route("article/edit?id={id}") {
+    data object ArticleEdit : Route("article/edit?id={id}&draft={draft}") {
         const val ARG_ID = "id"
+        const val ARG_DRAFT = "draft"
         const val NEW_ID = -1L
-        fun create(id: Long? = null): String =
-            if (id == null) "article/edit" else "article/edit?id=$id"
+        fun create(id: Long? = null, draft: Long? = null): String = when {
+            draft != null -> "article/edit?draft=$draft"
+            id != null -> "article/edit?id=$id"
+            else -> "article/edit"
+        }
     }
 
     /** 分类管理（第 5 步） */

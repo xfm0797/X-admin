@@ -17,7 +17,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.xadmin.android.core.AppContainer
+import com.xadmin.android.ui.article.ArticleEditScreen
+import com.xadmin.android.ui.article.ArticleEditViewModel
+import com.xadmin.android.ui.article.ArticleListScreen
+import com.xadmin.android.ui.article.ArticleListViewModel
 import com.xadmin.android.ui.components.PlaceholderScreen
+import com.xadmin.android.ui.dashboard.DashboardScreen
 import com.xadmin.android.ui.login.LoginScreen
 import com.xadmin.android.ui.login.LoginViewModel
 
@@ -65,10 +70,17 @@ fun AppNavHost(
                 )
             }
             composable(Route.Dashboard.route) {
-                PlaceholderScreen("仪表盘", "文章统计 / 最近更新 / 一键生成静态站，第 6 步实现")
+                DashboardScreen(onNavigate = { route -> navController.navigate(route) })
             }
             composable(Route.Articles.route) {
-                PlaceholderScreen("文章列表", "分页、状态筛选、下拉刷新、搜索，第 4 步实现")
+                val viewModel: ArticleListViewModel =
+                    viewModel(factory = ArticleListViewModel.factory(container))
+                ArticleListScreen(
+                    viewModel = viewModel,
+                    onEdit = { id -> navController.navigate(Route.ArticleEdit.create(id = id)) },
+                    onCreate = { navController.navigate(Route.ArticleEdit.create()) },
+                    onEditDraft = { draftId -> navController.navigate(Route.ArticleEdit.create(draft = draftId)) },
+                )
             }
             composable(
                 route = Route.ArticleEdit.route,
@@ -77,12 +89,18 @@ fun AppNavHost(
                         type = NavType.LongType
                         defaultValue = Route.ArticleEdit.NEW_ID
                     },
+                    navArgument(Route.ArticleEdit.ARG_DRAFT) {
+                        type = NavType.LongType
+                        defaultValue = Route.ArticleEdit.NEW_ID
+                    },
                 ),
-            ) { entry ->
-                val id = entry.arguments?.getLong(Route.ArticleEdit.ARG_ID) ?: Route.ArticleEdit.NEW_ID
-                PlaceholderScreen(
-                    if (id == Route.ArticleEdit.NEW_ID) "新建文章" else "编辑文章 #$id",
-                    "Markdown 编辑与预览、封面上传、分类标签、草稿/发布，第 4 步实现",
+            ) {
+                val viewModel: ArticleEditViewModel =
+                    viewModel(factory = ArticleEditViewModel.factory(container))
+                ArticleEditScreen(
+                    viewModel = viewModel,
+                    server = container.sessionManager.server(),
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(Route.Categories.route) {
