@@ -109,9 +109,11 @@ fun AppNavHost(
                     defaultValue = Route.ArticleEdit.NONE
                 },
             ),
-        ) {
+        ) { entry ->
+            val articleId = entry.arguments?.getLong(Route.ArticleEdit.ARG_ID)?.takeIf { it > 0 }
+            val draftId = entry.arguments?.getLong(Route.ArticleEdit.ARG_DRAFT)?.takeIf { it > 0 }
             val viewModel: ArticleEditViewModel =
-                viewModel(factory = ArticleEditViewModel.factory(container))
+                viewModel(factory = ArticleEditViewModel.factory(container, articleId, draftId))
             ArticleEditScreen(
                 viewModel = viewModel,
                 server = container.sessionManager.server(),

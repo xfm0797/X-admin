@@ -2,15 +2,38 @@
 
 ## 构建
 
-用 Android Studio 打开 `android-admin/` 目录，首次同步会自动生成 Gradle Wrapper 并下载依赖；或本地执行：
+仓库已内置 Gradle Wrapper（8.14.6），本地直接执行：
 
 ```bash
 cd android-admin
-gradle wrapper --gradle-version 8.9   # 仅首次
-./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest   # 单元测试
+./gradlew :app:assembleDebug       # Debug 包
 ```
 
+也可以用 Android Studio 直接打开 `android-admin/` 目录同步构建。
+
 产物：`app/build/outputs/apk/debug/app-debug.apk`。
+
+## CI 与正式包
+
+| 工作流 | 触发 | 行为 |
+| --- | --- | --- |
+| `.github/workflows/android-ci.yml` | push `main`、PR、手动 | 跑 `testDebugUnitTest` + `assembleDebug`，上传测试报告与 Debug APK |
+| `.github/workflows/android-release.yml` | push `v*` tag、手动 | 先跑 `testReleaseUnitTest`，再 `assembleRelease`，创建 GitHub Release 并上传 APK |
+
+出正式包：
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+版本号由 tag 注入（`versionName` 取 tag 去掉前缀 `v`，`versionCode` 取 CI 运行序号），
+本地等价命令：`./gradlew :app:assembleRelease -PversionName=0.2.0 -PversionCode=12`。
+
+签名优先级：`android-admin/keystore.properties`（本地，不入库）→ 环境变量
+`XADMIN_KEYSTORE_FILE` / `XADMIN_KEYSTORE_PASSWORD` / `XADMIN_KEY_ALIAS` / `XADMIN_KEY_PASSWORD` → 都缺失时回退 debug 签名（产物可安装但不适合正式分发）。
+CI 中配置 secrets `ANDROID_KEYSTORE_BASE64`（keystore 的 base64）与上面三个密码/别名即可使用正式签名。
+
 
 ## 连接自建后端
 
