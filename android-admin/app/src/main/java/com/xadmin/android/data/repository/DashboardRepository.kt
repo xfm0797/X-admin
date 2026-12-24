@@ -18,6 +18,6 @@ class DashboardRepository(private val container: AppContainer) {
             is ApiResult.Failure -> r
         }
 
-    /** 一键生成静态站。TODO(后端)：build/static 未实现，现行为 generate 一次性返回，无进度流 */
+    /** 一键生成静态站：返回文件数/日志/耗时，无进度流 */
     suspend fun build(): ApiResult<BuildResultDto> = apiCall { container.api().buildStatic() }
 }

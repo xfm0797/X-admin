@@ -7,15 +7,13 @@ import retrofit2.http.*
 /**
  * 管理端 REST 契约（baseUrl = 服务器根 + x-admin/api/v1/）。
  *
- * 与现有 PHP 后端的对应关系：
- * - 已有能力：contents/categories/tags/settings 的 CRUD、uploads、generate、site
- * - 待后端补齐（已 Mock，标注 TODO）：auth/login、build/static、media/* 命名、themes、plugins
- * - 响应信封 {code,message,data} 需后端包装，见 ApiResponse 注释
+ * 后端已在 `/x-admin/api/v1/` 实现全部契约（含登录、媒体、构建、主题、插件），
+ * 信封统一为 {code,message,data}；MockXAdminApi 保留用于离线开发与 UI 联调。
  */
 interface XAdminApi {
 
     // ---------- 认证 ----------
-    /** TODO(后端)：账号密码登录换取 token，当前由 Mock 实现 */
+    /** 账号密码登录换取 token（与后台 API Token 共用） */
     @POST("auth/login")
     suspend fun login(@Body request: LoginRequest): ApiResponse<LoginResult>
 
@@ -78,14 +76,14 @@ interface XAdminApi {
     suspend fun deleteTag(@Path("id") id: Int): ApiResponse<Unit>
 
     // ---------- 媒体库 ----------
-    /** TODO(后端)：现路径为 uploads，media 别名待补；Mock 已按 media 契约实现 */
+    /** 媒体列表（v1 media 为 uploads 别名，含 url/is_image） */
     @GET("media")
     suspend fun media(
         @Query("page") page: Int = 1,
         @Query("per_page") perPage: Int = 30,
     ): ApiResponse<PageData<MediaDto>>
 
-    /** TODO(后端)：现路径为 uploads（字段名 file），media/upload 别名待补 */
+    /** multipart 上传，字段名 file */
     @Multipart
     @POST("media/upload")
     suspend fun uploadMedia(@Part file: MultipartBody.Part): ApiResponse<MediaDto>
@@ -100,14 +98,14 @@ interface XAdminApi {
     @PUT("settings")
     suspend fun updateSettings(@Body settings: SiteSettingsDto): ApiResponse<SiteSettingsDto>
 
-    /** TODO(后端)：主题列表与切换未实现 */
+    /** 主题清单（含 active），PUT themes/active 切换并全量重建 */
     @GET("themes")
     suspend fun themes(): ApiResponse<ThemeListDto>
 
     @PUT("themes/active")
     suspend fun activateTheme(@Body body: Map<String, String>): ApiResponse<Unit>
 
-    /** TODO(后端)：插件列表与启停未实现 */
+    /** 插件清单（含 enabled），PUT plugins/{name} 启停 */
     @GET("plugins")
     suspend fun plugins(): ApiResponse<PluginListDto>
 
@@ -118,7 +116,7 @@ interface XAdminApi {
     ): ApiResponse<Unit>
 
     // ---------- 静态生成 ----------
-    /** TODO(后端)：build/static（含进度）未实现，现行为 generate 一次性返回文件数与日志 */
+    /** 全量静态生成，返回 files/log/durationMs；无进度流，前端用不定式进度 */
     @POST("build/static")
     suspend fun buildStatic(): ApiResponse<BuildResultDto>
 }

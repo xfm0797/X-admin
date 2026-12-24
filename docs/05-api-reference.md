@@ -214,6 +214,34 @@ articles.value = data.items;   // 响应式渲染，字段同上
 
 按 slug 取单篇：`?r=public/contents&slug=hello`，返回列表结构，取 `items[0]` 即可。
 
+## v1 接口（`{code,message,data}`，供 Android 等客户端）
+
+`/x-admin/api/v1/` 与 `?r=` 共用路由与数据，但响应信封不同，并额外提供登录、媒体、构建、主题、插件接口：
+
+```json
+{"code": 0, "message": "ok", "data": {}}
+{"code": 401, "message": "缺少访问令牌", "data": null}
+```
+
+`code=0` 表示成功，失败时 `code` 为 HTTP 状态码（400/401/403/404/405/409/422/500），HTTP 状态码同步设置。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `auth/login` | 账号密码换取 Token：`{username,password}` → `{token,nickname,expiresAt}`，Token 与后台「API 访问」共用，长期有效 |
+| GET | `site` | 站点设置与统计（同 `?r=site`） |
+| GET/POST/PUT/DELETE | `contents[/id]` | 内容 CRUD，详情含 `category_name` 与 `tags` |
+| GET/POST/PUT/DELETE | `categories[/id]`、`tags[/id]` | 分类与标签 |
+| GET/POST/DELETE | `media[/id]` | 媒体列表（含 `url`、`is_image`、`created_at`）与删除 |
+| POST | `media/upload` | multipart 上传，字段名 `file` |
+| GET/PUT | `settings` | 站点设置读写（白名单） |
+| POST | `build/static` | 全量静态生成，返回 `{files,log,durationMs}` |
+| GET | `themes` | 主题清单（扫描 `x-admin/themes/*/manifest.php`），含 `active` |
+| PUT | `themes/active` | `{theme:"paper"}` 切换主题并全量重建 |
+| GET | `plugins` | 插件清单（扫描 `x-admin/plugins/*/manifest.php`），含 `enabled` |
+| PUT | `plugins/{name}` | `{enabled:true}` 启停插件，写入 `enabled_plugins` 设置 |
+
+除 `auth/login` 与 `public/*` 外均需 `Authorization: Bearer <token>`；旧 `?r=` 客户端的 `{ok,data}` 格式保持不变。
+
 ## Database 类
 
 数据库操作封装，基于 PDO + SQLite3。通过 `db()` 全局函数获取单例。

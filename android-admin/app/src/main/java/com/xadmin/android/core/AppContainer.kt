@@ -21,8 +21,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 class AppContainer(context: Context) {
 
     companion object {
-        /** TODO(后端)：登录/信封/媒体等契约就绪后置为 false，即切换真实后端 */
-        const val USE_MOCK = true
+        /** 后端契约已实现（登录/信封/media/build/themes/plugins），默认走真实后端；UI 联调可改回 true 使用 Mock */
+        const val USE_MOCK = false
     }
 
     val sessionManager = SessionManager(context)

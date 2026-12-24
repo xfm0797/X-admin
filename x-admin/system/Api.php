@@ -27,6 +27,9 @@ class Api
     /** @var array 请求体（表单或 JSON） */
     private static $body = [];
 
+    /** @var bool 是否为 /api/v1/ 请求（{code,message,data} 信封，供 Android 等客户端使用） */
+    private static $v1 = false;
+
     /** 入口 */
     public static function run()
     {
@@ -44,13 +47,19 @@ class Api
 
         self::parseRoute();
 
+        // /api/v1/* 使用 {code,message,data} 信封；?r= 形式保持 {ok,data} 兼容旧客户端
+        $uri = (string)($_SERVER['REQUEST_URI'] ?? '');
+        self::$v1 = (bool)preg_match('#/api/v1(/|$)#i', $uri)
+            || str_starts_with((string)($_GET['r'] ?? ''), 'v1/');
+
         // CORS 预检请求不鉴权，直接返回
         if (self::$method === 'OPTIONS') {
             self::preflight();
         }
 
-        // public/* 为只读公开接口：免 Token，仅返回已发布内容
-        if ((self::$segments[0] ?? '') !== 'public') {
+        // public/* 为只读公开接口：免 Token，仅返回已发布内容；auth/login 登录换 Token 同样免鉴权
+        $root = self::$segments[0] ?? '';
+        if ($root !== 'public' && $root !== 'auth') {
             self::requireAuth();
         }
 
@@ -232,15 +241,21 @@ class Api
         return trim($val);
     }
 
-    /** 成功响应 */
+    /** 成功响应：v1 输出 {code,message,data}，旧格式输出 {ok,data} */
     public static function ok($data = null, $status = 200)
     {
+        if (self::$v1) {
+            self::emit(['code' => 0, 'message' => 'ok', 'data' => $data], $status);
+        }
         self::emit(['ok' => true, 'data' => $data], $status);
     }
 
     /** 错误响应 */
     public static function fail($message, $status = 400, $code = null)
     {
+        if (self::$v1) {
+            self::emit(['code' => $status, 'message' => $message, 'data' => null], $status);
+        }
         $map = [400 => 'bad_request', 401 => 'unauthorized', 403 => 'forbidden', 404 => 'not_found',
                 405 => 'method_not_allowed', 409 => 'conflict', 422 => 'validation_error', 500 => 'server_error'];
         self::emit([
@@ -311,6 +326,11 @@ class Api
                 break;
             case 'site':       self::handleSite();       break;
             case 'public':     self::handlePublic();     break;
+            case 'auth':       self::handleAuth();       break;
+            case 'media':      self::handleMedia();      break;
+            case 'build':      self::handleBuild();      break;
+            case 'themes':     self::handleThemes();     break;
+            case 'plugins':    self::handlePlugins();    break;
             case 'contents':   self::handleContents();   break;
             case 'categories': self::handleCategories(); break;
             case 'tags':       self::handleTags();       break;
@@ -449,6 +469,161 @@ class Api
             'views'         => (int)$row['views'],
             'tags'          => self::contentTags((int)$row['id']),
         ];
+    }
+
+    // ==================== v1：登录 / 媒体 / 构建 / 主题 / 插件 ====================
+
+    /** POST /api/v1/auth/login：账号密码换取 API Token（与后台「API 访问」共用同一 Token） */
+    private static function handleAuth()
+    {
+        if ((self::$segments[1] ?? '') !== 'login') self::fail('未知认证接口', 404);
+        self::allow(['POST']);
+
+        $username = trim((string)(self::$body['username'] ?? ''));
+        $password = (string)(self::$body['password'] ?? '');
+        if ($username === '' || $password === '') {
+            throw new InvalidArgumentException('请输入用户名和密码');
+        }
+        $user = db()->one('SELECT * FROM users WHERE username=:u', [':u' => $username]);
+        if (!$user || !password_verify($password, $user['password'])) {
+            self::fail('用户名或密码错误', 401);
+        }
+
+        $token = (string)setting('api_token', '');
+        if ($token === '') {
+            $token = bin2hex(random_bytes(24));
+            set_setting('api_token', $token);
+        }
+        self::ok([
+            'token'     => $token,
+            'nickname'  => $user['nickname'] ?: $user['username'],
+            'expiresAt' => 0, // Token 长期有效；后台重置 Token 后全部客户端失效
+        ]);
+    }
+
+    /** media 为 uploads 的别名，输出补充 url / is_image 字段 */
+    private static function handleMedia()
+    {
+        $seg1 = self::$segments[1] ?? '';
+        if (self::$method === 'POST') {
+            // POST media/upload 或直接 POST media 均为上传
+            self::uploadCreate();
+        }
+        $id = (int)$seg1;
+        switch (self::$method) {
+            case 'GET':
+                if ($id) {
+                    $row = db()->one('SELECT * FROM uploads WHERE id=:id', [':id' => $id]);
+                    if (!$row) self::fail('文件不存在', 404);
+                    self::ok(self::mediaShape($row));
+                }
+                $p = self::paging();
+                $rows = db()->all('SELECT * FROM uploads ORDER BY id DESC LIMIT :lim OFFSET :off',
+                    [':lim' => $p['per_page'], ':off' => $p['offset']]);
+                self::ok([
+                    'items'    => array_map([self::class, 'mediaShape'], $rows),
+                    'total'    => (int)db()->val('SELECT COUNT(*) FROM uploads'),
+                    'page'     => $p['page'],
+                    'per_page' => $p['per_page'],
+                ]);
+                break;
+            case 'DELETE':
+                if (!$id) self::fail('缺少文件 ID', 400);
+                $row = db()->one('SELECT * FROM uploads WHERE id=:id', [':id' => $id]);
+                if (!$row) self::fail('文件不存在', 404);
+                $path = UPLOADS_PATH . '/' . $row['path'];
+                if (is_file($path)) @unlink($path);
+                db()->delete('uploads', 'id=:id', [':id' => $id]);
+                self::ok(null);
+                break;
+            default:
+                self::fail('不支持的请求方法：' . self::$method, 405);
+        }
+    }
+
+    private static function mediaShape(array $row)
+    {
+        $ext = strtolower(pathinfo($row['path'], PATHINFO_EXTENSION));
+        return [
+            'id'         => (int)$row['id'],
+            'name'       => $row['name'],
+            'url'        => 'uploads/' . $row['path'],
+            'path'       => $row['path'],
+            'size'       => (int)$row['size'],
+            'mime'       => $row['mime'],
+            'is_image'   => in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'ico', 'bmp'], true),
+            'created_at' => $row['created_at'],
+        ];
+    }
+
+    /** POST /api/v1/build/static：全量生成静态页，返回文件数、日志与耗时 */
+    private static function handleBuild()
+    {
+        if ((self::$segments[1] ?? '') !== 'static') self::fail('未知构建接口', 404);
+        self::allow(['POST']);
+        $start = microtime(true);
+        $log = (new StaticGenerator())->generateAll();
+        self::ok([
+            'files'      => count($log),
+            'log'        => $log,
+            'durationMs' => (int)round((microtime(true) - $start) * 1000),
+        ]);
+    }
+
+    /** GET themes / PUT themes/active：读取 x-admin/themes 下的主题清单并切换 */
+    private static function handleThemes()
+    {
+        if ((self::$segments[1] ?? '') === 'active') {
+            self::allow(['PUT', 'PATCH', 'POST']);
+            $name = basename((string)(self::$body['theme'] ?? ''));
+            if ($name === '' || !is_dir(THEMES_PATH . '/' . $name)) self::fail('主题不存在', 404);
+            set_setting('theme', $name);
+            (new StaticGenerator())->generateAll(); // 主题影响所有页面，需全量重建
+            self::ok(null);
+        }
+        self::allow(['GET']);
+        $active = (string)setting('theme', 'default');
+        $items  = [];
+        foreach (glob(THEMES_PATH . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
+            $slug = basename($dir);
+            $manifest = is_file($dir . '/manifest.php') ? (array)include $dir . '/manifest.php' : [];
+            $items[] = [
+                'name'   => $slug,
+                'label'  => $manifest['name'] ?? $slug,
+                'active' => $slug === $active,
+            ];
+        }
+        self::ok(['items' => $items]);
+    }
+
+    /** GET plugins / PUT plugins/{name}：读取插件清单并更新 enabled_plugins 设置 */
+    private static function handlePlugins()
+    {
+        $enabled = json_decode((string)setting('enabled_plugins', '[]'), true) ?: [];
+        $name = basename((string)(self::$segments[1] ?? ''));
+        if ($name !== '') {
+            self::allow(['PUT', 'PATCH', 'POST']);
+            if (!is_dir(PLUGINS_PATH . '/' . $name)) self::fail('插件不存在', 404);
+            $on = !empty(self::$body['enabled']);
+            $enabled = array_values(array_unique(
+                $on ? array_merge($enabled, [$name]) : array_diff($enabled, [$name])
+            ));
+            set_setting('enabled_plugins', json_encode($enabled));
+            self::ok(null);
+        }
+        self::allow(['GET']);
+        $items = [];
+        foreach (glob(PLUGINS_PATH . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
+            $slug = basename($dir);
+            $manifest = is_file($dir . '/manifest.php') ? (array)include $dir . '/manifest.php' : [];
+            $items[] = [
+                'name'    => $slug,
+                'label'   => $manifest['name'] ?? $slug,
+                'version' => $manifest['version'] ?? '',
+                'enabled' => in_array($slug, $enabled, true),
+            ];
+        }
+        self::ok(['items' => $items]);
     }
 
     // ==================== 站点信息 ====================
@@ -662,10 +837,14 @@ class Api
         self::ok(['deleted' => true, 'id' => $id]);
     }
 
-    /** 单条内容（含标签） */
+    /** 单条内容（含标签与分类名） */
     private static function contentRow($id)
     {
-        $row = db()->one('SELECT * FROM contents WHERE id=:id', [':id' => (int)$id]);
+        $row = db()->one(
+            'SELECT c.*, cat.name AS category_name FROM contents c
+             LEFT JOIN categories cat ON cat.id=c.category_id WHERE c.id=:id',
+            [':id' => (int)$id]
+        );
         if ($row) $row['tags'] = self::contentTags((int)$id);
         return $row;
     }

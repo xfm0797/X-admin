@@ -19,22 +19,20 @@
 
 ## Mock 与真实后端切换
 
-`AppContainer.USE_MOCK`（默认 `true`）：
+`AppContainer.USE_MOCK`（默认 `false`，后端契约已全部实现）：
 
+- `false`：走 Retrofit 真实后端，登录页输入服务器地址 + 后台账号密码（`auth/login` 换取 token）
 - `true`：全部数据来自内存 Mock，登录账号 `admin` + 任意 6 位以上密码，可离线体验全部页面
-- `false`：走 Retrofit 真实后端，需先完成后端契约 TODO
 
-## 后端契约 TODO（切换真实后端前必须完成）
+## 后端契约实现情况（`/x-admin/api/v1/`）
 
-| 项 | 说明 | 现状 |
+| 项 | 说明 | 状态 |
 | --- | --- | --- |
-| 响应信封 | 统一为 `{code,message,data}`，`code=0` 成功 | 现为 `{ok,data}` / `{ok,error}` |
-| `auth/login` | 账号密码换取 token | 未实现，token 目前在后台设置页手工生成 |
-| `build/static` | 静态生成（含进度） | 未实现，现行为 `?r=generate` 一次性返回 |
-| `media/*` | 媒体列表/上传别名 | 现路径为 `?r=uploads` |
-| `themes` / `plugins` | 主题切换、插件启停 | 未实现 |
-
-上述位置在 `XAdminApi.kt`、`MockXAdminApi.kt` 中均有 `TODO(后端)` 标注。
+| 响应信封 | `{code,message,data}`，`code=0` 成功，与旧 `{ok,data}` 并存 | 已实现 |
+| `auth/login` | 账号密码换取 token（与后台 API Token 共用） | 已实现 |
+| `build/static` | 静态生成，返回 `files/log/durationMs`（无进度流） | 已实现 |
+| `media/*` | 媒体列表/上传/删除，含 `url`、`is_image` | 已实现 |
+| `themes` / `plugins` | 主题切换（全量重建）、插件启停（写 `enabled_plugins`） | 已实现 |
 
 ## 已知限制
 

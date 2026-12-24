@@ -9,12 +9,8 @@ import okhttp3.MultipartBody
 /**
  * 契约 Mock：用于后端接口未就绪时的 UI 联调。
  *
- * TODO(后端) 清单：
- * 1. auth/login 账号密码换 token
- * 2. build/static 静态生成（含进度）
- * 3. media / media/upload 命名别名（现为 uploads）
- * 4. themes / plugins 列表与启停
- * 5. 响应信封统一为 {code,message,data}
+ * 后端 v1 契约已全部实现；本 Mock 仅用于离线开发与 UI 联调
+ *（AppContainer.USE_MOCK = true 时启用）。
  *
  * 切换方式：Repository 依赖 XAdminApi 接口，注入本实现即走 Mock，注入 ApiClient.create() 即走真实后端。
  */

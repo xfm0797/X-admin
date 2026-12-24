@@ -7,8 +7,7 @@ import kotlinx.serialization.Serializable
  *
  * code == 0 表示成功，其余为业务/HTTP 错误码（401 未授权、403 禁止、422 参数错误等）。
  *
- * TODO(后端契约)：现有 PHP 后端返回的是 {"ok":true,"data":...} / {"ok":false,"error":{status,code,message}}，
- * 需要在后端增加 code/message/data 包装，或在 App 网关层做信封转换；转换完成前以本契约为准。
+ * 后端 `/x-admin/api/v1/` 已实现该信封；旧 `?r=` 接口为 {ok,data}，本客户端仅使用 v1。
  */
 @Serializable
 data class ApiResponse<T>(
