@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+      真机联调专用：允许明文 HTTP（局域网 IP 无法签发受信证书）。
+      仅在 debug 构建中通过 src/debug/AndroidManifest.xml 引用，
+      release 构建不引用本文件，保持默认的 HTTPS 强制策略。
+    -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

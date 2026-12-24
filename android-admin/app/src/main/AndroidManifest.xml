@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- TODO 第 7 步：联调局域网 HTTP 服务时，配置 networkSecurityConfig 放行明文流量 -->
+    <!-- 明文 HTTP：仅 src/debug/AndroidManifest.xml 引用 network_security_config，release 默认禁止 -->
     <application
         android:name=".XAdminApp"
         android:allowBackup="true"

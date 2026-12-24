@@ -10,12 +10,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xadmin.android.core.ui.UiState
+import com.xadmin.android.data.dto.BuildResultDto
+import com.xadmin.android.data.dto.ContentDto
 import com.xadmin.android.data.dto.DashboardStatsDto
+import com.xadmin.android.ui.theme.XAdminTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
@@ -23,7 +26,23 @@ fun DashboardScreen(
     onEditArticle: (Long) -> Unit,
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
+    DashboardContent(
+        state = state,
+        onBuild = viewModel::buildStatic,
+        onNavigate = onNavigate,
+        onEditArticle = onEditArticle,
+    )
+}
 
+/** 无状态内容：便于 @Preview 与 UI 测试 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DashboardContent(
+    state: DashboardUiState,
+    onBuild: () -> Unit,
+    onNavigate: (String) -> Unit,
+    onEditArticle: (Long) -> Unit,
+) {
     Scaffold(
         topBar = { TopAppBar(title = { Text(state.siteTitle.ifBlank { "X-admin 管理端" }) }) },
     ) { padding ->
@@ -144,5 +163,26 @@ private fun BuildCard(build: BuildState, onBuild: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun DashboardContentPreview() {
+    XAdminTheme {
+        DashboardContent(
+            state = DashboardUiState(
+                siteTitle = "示例站点",
+                stats = DashboardStatsDto(articles = 42, published = 38, drafts = 4, pages = 3, categories = 5, tags = 12, totalViews = 2048),
+                recent = UiState.Success(
+                    listOf(
+                        ContentDto(id = 1, title = "第一篇示例文章", status = "published", updatedAt = "2026-12-24 10:00:00"),
+                        ContentDto(id = 2, title = "草稿：下周选题", status = "draft", updatedAt = "2026-12-23 18:00:00"),
+                    ),
+                ),
+                build = BuildState.Success(BuildResultDto(files = 37, log = listOf("index.html", "sitemap.xml"), durationMs = 1500)),
+            ),
+            onBuild = {}, onNavigate = {}, onEditArticle = {},
+        )
     }
 }
