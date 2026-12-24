@@ -49,7 +49,10 @@ class Api
             self::preflight();
         }
 
-        self::requireAuth();
+        // public/* 为只读公开接口：免 Token，仅返回已发布内容
+        if ((self::$segments[0] ?? '') !== 'public') {
+            self::requireAuth();
+        }
 
         try {
             self::dispatch();
@@ -302,10 +305,12 @@ class Api
                         'DELETE          /api?r=uploads/{id}',
                         'GET|PUT         /api?r=settings',
                         'POST            /api?r=generate（全量重建静态页）',
+                        'GET             /api?r=public/{site|contents|categories|tags|menus|links}（只读公开接口，免 Token）',
                     ],
                 ]);
                 break;
             case 'site':       self::handleSite();       break;
+            case 'public':     self::handlePublic();     break;
             case 'contents':   self::handleContents();   break;
             case 'categories': self::handleCategories(); break;
             case 'tags':       self::handleTags();       break;
@@ -317,6 +322,133 @@ class Api
             default:
                 self::fail('未知接口：' . $resource, 404);
         }
+    }
+
+    // ==================== 只读公开接口（免 Token） ====================
+
+    /**
+     * public/* 仅提供 GET，只返回已发布内容与公开栏目数据。
+     * 不返回草稿、Markdown 源文、作者、设置项，也不需要 Token，
+     * 因此可以安全地直接放在 Vue / HTML 等公开前端中使用。
+     */
+    private static function handlePublic()
+    {
+        if (setting('api_public', '1') !== '1') {
+            self::fail('只读公开接口未开启，可在后台「系统设置 → API 访问」中开启', 403);
+        }
+        self::allow(['GET']);
+
+        $resource = self::$segments[1] ?? '';
+        $id       = (int)(self::$segments[2] ?? 0);
+        switch ($resource) {
+            case 'site':
+                self::ok([
+                    'site' => [
+                        'site_title'       => setting('site_title', ''),
+                        'site_description' => setting('site_description', ''),
+                        'site_keywords'    => setting('site_keywords', ''),
+                        'site_url'         => setting('site_url', ''),
+                        'site_icp'         => setting('site_icp', ''),
+                    ],
+                    'stats' => [
+                        'articles'   => db()->count('contents', "type='article' AND status='published'"),
+                        'pages'      => db()->count('contents', "type='page' AND status='published'"),
+                        'categories' => db()->count('categories'),
+                        'tags'       => db()->count('tags'),
+                    ],
+                ]);
+                break;
+            case 'contents':
+                $id ? self::publicContentGet($id) : self::publicContentList();
+                break;
+            case 'categories':
+                self::ok(['items' => db()->all(
+                    "SELECT c.id, c.name, c.slug, c.description, c.parent_id, c.sort,
+                            (SELECT COUNT(*) FROM contents WHERE category_id=c.id AND type='article' AND status='published') AS article_count
+                     FROM categories c ORDER BY c.sort ASC, c.id ASC"
+                )]);
+                break;
+            case 'tags':
+                self::ok(['items' => db()->all(
+                    "SELECT t.id, t.name, t.slug,
+                            (SELECT COUNT(*) FROM content_tags ct JOIN contents c ON c.id=ct.content_id AND c.status='published' WHERE ct.tag_id=t.id) AS article_count
+                     FROM tags t ORDER BY t.id ASC"
+                )]);
+                break;
+            case 'menus':
+                self::ok(['items' => db()->all('SELECT id, name, url, target, parent_id, sort FROM menus WHERE status=1 ORDER BY sort ASC, id ASC')]);
+                break;
+            case 'links':
+                self::ok(['items' => db()->all('SELECT id, name, url, description, logo, sort FROM links WHERE status=1 ORDER BY sort ASC, id ASC')]);
+                break;
+            default:
+                self::fail('未知公开接口：' . $resource, 404);
+        }
+    }
+
+    /** 公开内容列表：强制 published，不支持查询草稿 */
+    private static function publicContentList()
+    {
+        $p      = self::paging();
+        $where  = ["c.status='published'"];
+        $params = [];
+
+        $type = (string)($_GET['type'] ?? '');
+        if (in_array($type, ['article', 'page'], true)) { $where[] = 'c.type=:type'; $params[':type'] = $type; }
+        $cat = (int)($_GET['category_id'] ?? 0);
+        if ($cat) { $where[] = 'c.category_id=:cat'; $params[':cat'] = $cat; }
+        $tag = (int)($_GET['tag_id'] ?? 0);
+        if ($tag) { $where[] = 'EXISTS (SELECT 1 FROM content_tags ct WHERE ct.content_id=c.id AND ct.tag_id=:tag)'; $params[':tag'] = $tag; }
+        $q = trim((string)($_GET['q'] ?? ''));
+        if ($q !== '') { $where[] = '(c.title LIKE :q OR c.slug LIKE :q)'; $params[':q'] = '%' . $q . '%'; }
+        $slug = trim((string)($_GET['slug'] ?? ''));
+        if ($slug !== '') { $where[] = 'c.slug=:slug'; $params[':slug'] = $slug; }
+
+        $whereSql = implode(' AND ', $where);
+        $total = (int)db()->val('SELECT COUNT(*) FROM contents c WHERE ' . $whereSql, $params);
+        $rows  = db()->all(
+            'SELECT c.*, cat.name AS category_name, cat.slug AS category_slug
+             FROM contents c LEFT JOIN categories cat ON cat.id=c.category_id
+             WHERE ' . $whereSql . '
+             ORDER BY c.id DESC LIMIT :lim OFFSET :off',
+            array_merge($params, [':lim' => $p['per_page'], ':off' => $p['offset']])
+        );
+        $items = array_map([self::class, 'publicContentShape'], $rows);
+
+        self::ok(['items' => $items, 'total' => $total, 'page' => $p['page'], 'per_page' => $p['per_page']]);
+    }
+
+    /** 公开内容详情：草稿一律视为不存在 */
+    private static function publicContentGet($id)
+    {
+        $row = db()->one(
+            "SELECT c.*, cat.name AS category_name, cat.slug AS category_slug
+             FROM contents c LEFT JOIN categories cat ON cat.id=c.category_id
+             WHERE c.id=:id AND c.status='published'",
+            [':id' => (int)$id]
+        );
+        if (!$row) self::fail('内容不存在或未发布', 404);
+        self::ok(self::publicContentShape($row));
+    }
+
+    /** 公开字段白名单：不含 content_md、status、author_id 等内部字段 */
+    private static function publicContentShape(array $row)
+    {
+        return [
+            'id'            => (int)$row['id'],
+            'type'          => $row['type'],
+            'title'         => $row['title'],
+            'slug'          => $row['slug'],
+            'url'           => ($row['type'] === 'page' ? 'page/' : 'article/') . $row['slug'] . '.html',
+            'excerpt'       => $row['excerpt'],
+            'content_html'  => $row['content_html'],
+            'cover'         => $row['cover'],
+            'category_id'   => (int)$row['category_id'],
+            'category_name' => $row['category_name'] ?? null,
+            'published_at'  => $row['published_at'],
+            'views'         => (int)$row['views'],
+            'tags'          => self::contentTags((int)$row['id']),
+        ];
     }
 
     // ==================== 站点信息 ====================
