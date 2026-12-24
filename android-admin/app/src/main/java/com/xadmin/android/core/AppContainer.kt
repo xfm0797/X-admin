@@ -9,6 +9,7 @@ import com.xadmin.android.data.local.AppDatabase
 import com.xadmin.android.data.repository.AuthRepository
 import com.xadmin.android.data.repository.ContentRepository
 import com.xadmin.android.data.repository.MediaRepository
+import com.xadmin.android.data.repository.SettingsRepository
 import com.xadmin.android.data.repository.TaxonomyRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -56,6 +57,7 @@ class AppContainer(context: Context) {
     val contentRepository: ContentRepository by lazy { ContentRepository(this) }
     val taxonomyRepository: TaxonomyRepository by lazy { TaxonomyRepository(this) }
     val mediaRepository: MediaRepository by lazy { MediaRepository(this) }
+    val settingsRepository: SettingsRepository by lazy { SettingsRepository(this) }
 
     val database: AppDatabase by lazy { AppDatabase.get(context) }
 }

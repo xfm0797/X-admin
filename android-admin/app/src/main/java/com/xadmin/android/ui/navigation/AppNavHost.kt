@@ -21,10 +21,17 @@ import com.xadmin.android.ui.article.ArticleEditScreen
 import com.xadmin.android.ui.article.ArticleEditViewModel
 import com.xadmin.android.ui.article.ArticleListScreen
 import com.xadmin.android.ui.article.ArticleListViewModel
-import com.xadmin.android.ui.components.PlaceholderScreen
 import com.xadmin.android.ui.dashboard.DashboardScreen
 import com.xadmin.android.ui.login.LoginScreen
 import com.xadmin.android.ui.login.LoginViewModel
+import com.xadmin.android.ui.media.MediaScreen
+import com.xadmin.android.ui.media.MediaViewModel
+import com.xadmin.android.ui.settings.SettingsScreen
+import com.xadmin.android.ui.settings.SettingsViewModel
+import com.xadmin.android.ui.taxonomy.CategoryScreen
+import com.xadmin.android.ui.taxonomy.CategoryViewModel
+import com.xadmin.android.ui.taxonomy.TagScreen
+import com.xadmin.android.ui.taxonomy.TagViewModel
 
 /**
  * 导航图。
@@ -104,16 +111,35 @@ fun AppNavHost(
                 )
             }
             composable(Route.Categories.route) {
-                PlaceholderScreen("分类管理", "增删改查，第 5 步实现")
+                val viewModel: CategoryViewModel =
+                    viewModel(factory = CategoryViewModel.factory(container))
+                CategoryScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
             composable(Route.Tags.route) {
-                PlaceholderScreen("标签管理", "增删改查，第 5 步实现")
+                val viewModel: TagViewModel =
+                    viewModel(factory = TagViewModel.factory(container))
+                TagScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
             composable(Route.Media.route) {
-                PlaceholderScreen("媒体库", "网格浏览 / 上传 / 复制 URL，第 5 步实现")
+                val viewModel: MediaViewModel =
+                    viewModel(factory = MediaViewModel.factory(container))
+                MediaScreen(
+                    viewModel = viewModel,
+                    server = container.sessionManager.server(),
+                    onBack = { navController.popBackStack() },
+                )
             }
             composable(Route.Settings.route) {
-                PlaceholderScreen("设置", "站点设置 / 主题 / 插件 / 退出登录，第 5 步实现")
+                val viewModel: SettingsViewModel =
+                    viewModel(factory = SettingsViewModel.factory(container))
+                SettingsScreen(
+                    viewModel = viewModel,
+                    onLogout = {
+                        navController.navigate(Route.Login.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    },
+                )
             }
         }
     }
