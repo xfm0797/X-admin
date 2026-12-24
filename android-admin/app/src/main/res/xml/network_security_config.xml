@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+      仅 debug 构建引用：允许明文 HTTP，用于连接局域网内的自建后端
+      （局域网 IP 无法签发受信证书）。release 不引用，保持默认 HTTPS 策略。
+    -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

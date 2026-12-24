@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 拍照产生的临时封面文件 -->
+    <cache-path name="covers" path="." />
+</paths>
