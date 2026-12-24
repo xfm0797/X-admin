@@ -6,7 +6,7 @@ import okhttp3.MultipartBody
 import retrofit2.http.*
 
 /**
- * 后端契约：/x-admin/api/v1/（已全部实现）。响应统一为 {code,message,data}。
+ * 后端契约：`api/v1/`（已全部实现）。响应统一为 {code,message,data}。
  */
 interface XAdminApi {
 

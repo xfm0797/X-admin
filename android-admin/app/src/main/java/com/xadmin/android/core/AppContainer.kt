@@ -30,16 +30,17 @@ class AppContainer(context: Context) {
 
     fun api(): XAdminApi {
         val server = sessionManager.server()
-        cachedApi?.let { if (it.first == server) return it.second }
-        val created = ApiClient.create(
-            server = server,
+        val base = sessionManager.apiBase().ifBlank { ApiClient.baseUrl(server) }
+        cachedApi?.let { if (it.first == base) return it.second }
+        val created = ApiClient.createForBase(
+            base = base,
             tokenProvider = { sessionManager.token() },
             onUnauthorized = {
                 sessionManager.clearAsync()
                 sessionExpired.tryEmit(Unit)
             },
         )
-        cachedApi = server to created
+        cachedApi = base to created
         return created
     }
 

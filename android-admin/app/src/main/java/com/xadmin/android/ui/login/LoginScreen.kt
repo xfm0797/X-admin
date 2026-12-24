@@ -63,7 +63,7 @@ fun LoginContent(
                 value = state.server,
                 onValueChange = onServerChange,
                 label = { Text("服务器地址") },
-                placeholder = { Text("https://example.com 或 192.168.1.10") },
+                placeholder = { Text("https://example.com 或 https://example.com/x-admin") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth(),

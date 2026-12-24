@@ -1,11 +1,15 @@
 package com.xadmin.android.core.network
 
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 /**
@@ -14,8 +18,9 @@ import java.util.concurrent.TimeUnit
  */
 object ApiClient {
 
-    /** 后端 v1 接口在站点根下的固定路径 */
-    const val API_PATH = "x-admin/api/v1/"
+    /** 子目录部署（https://host/x-admin/）与根部署（https://host/）两种常见形态 */
+    private const val SUBDIR_PATH = "x-admin/api/v1/"
+    private const val ROOT_PATH = "api/v1/"
 
     private val json = Json {
         ignoreUnknownKeys = true   // 后端新增字段不崩客户端
@@ -23,17 +28,59 @@ object ApiClient {
         coerceInputValues = true
     }
 
-    /** 归一化：补协议、去末尾斜杠、拼 API 路径 */
-    fun baseUrl(server: String): String {
+    /** 补协议、去末尾斜杠，得到站点根地址 */
+    fun serverRoot(server: String): String {
         var s = server.trim().trimEnd('/')
         if (s.isNotEmpty() && !s.startsWith("http://") && !s.startsWith("https://")) {
             s = "http://$s"
         }
-        return "$s/$API_PATH"
+        return s
+    }
+
+    /**
+     * 候选 API 根地址：
+     * - 用户填的地址已带子目录（如 https://host/x-admin）：直接补 api/v1/
+     * - 只填域名：先试子目录部署，再试站点根部署
+     */
+    fun candidates(server: String): List<String> {
+        val root = serverRoot(server)
+        val path = runCatching { URI(root).path.orEmpty() }.getOrDefault("").trim('/')
+        return if (path.isNotEmpty()) {
+            listOf("$root/$ROOT_PATH")
+        } else {
+            listOf("$root/$SUBDIR_PATH", "$root/$ROOT_PATH")
+        }
+    }
+
+    /** 未探测时的默认根：候选列表中的第一个 */
+    fun baseUrl(server: String): String = candidates(server).first()
+
+    /**
+     * 探测某个候选根是否为真实 API：未带 Token 访问 site 应当返回 401 + code 信封。
+     * 部署路径填错时后端通常返回 404 HTML，据此排除。
+     */
+    suspend fun probe(base: String): Boolean = withContext(Dispatchers.IO) {
+        val client = OkHttpClient.Builder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .build()
+        val request = Request.Builder().url(base + "site").get().build()
+        runCatching {
+            client.newCall(request).execute().use { resp ->
+                resp.code == 401 && resp.body?.string().orEmpty().contains("\"code\"")
+            }
+        }.getOrDefault(false)
     }
 
     fun create(
         server: String,
+        tokenProvider: () -> String?,
+        onUnauthorized: () -> Unit,
+    ): XAdminApi = createForBase(baseUrl(server), tokenProvider, onUnauthorized)
+
+    /** 已确定 API 根地址时直接构建（登录探测成功后保存的地址走这里） */
+    fun createForBase(
+        base: String,
         tokenProvider: () -> String?,
         onUnauthorized: () -> Unit,
     ): XAdminApi {
@@ -49,7 +96,7 @@ object ApiClient {
             .build()
 
         return Retrofit.Builder()
-            .baseUrl(baseUrl(server))
+            .baseUrl(base)
             .client(client)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()

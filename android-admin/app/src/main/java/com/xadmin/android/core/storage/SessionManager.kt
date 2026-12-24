@@ -30,12 +30,14 @@ class SessionManager(context: Context) {
 
     private object Keys {
         val SERVER = stringPreferencesKey("server")
+        val API_BASE = stringPreferencesKey("api_base")
         val TOKEN = stringPreferencesKey("token")
         val NICKNAME = stringPreferencesKey("nickname")
     }
 
     @Volatile private var cachedToken: String? = null
     @Volatile private var cachedServer: String = ""
+    @Volatile private var cachedApiBase: String = ""
 
     val session: Flow<Session?> = store.data.map { p ->
         val token = p[Keys.TOKEN].orEmpty()
@@ -53,14 +55,21 @@ class SessionManager(context: Context) {
     fun server(): String =
         cachedServer.ifBlank { runBlocking { currentSession()?.server.orEmpty() }.also { cachedServer = it } }
 
-    suspend fun save(server: String, token: String, nickname: String) {
+    /** 登录时探测出的真实 API 根（子目录部署 / 根部署不同），空表示尚未登录 */
+    fun apiBase(): String = cachedApiBase.ifBlank {
+        runBlocking { store.data.first()[Keys.API_BASE].orEmpty() }.also { cachedApiBase = it }
+    }
+
+    suspend fun save(server: String, apiBase: String, token: String, nickname: String) {
         val normalized = server.trim().trimEnd('/')
         store.edit {
             it[Keys.SERVER] = normalized
+            it[Keys.API_BASE] = apiBase
             it[Keys.TOKEN] = token
             it[Keys.NICKNAME] = nickname
         }
         cachedServer = normalized
+        cachedApiBase = apiBase
         cachedToken = token
     }
 
@@ -68,6 +77,7 @@ class SessionManager(context: Context) {
         store.edit { it.clear() }
         cachedToken = null
         cachedServer = ""
+        cachedApiBase = ""
     }
 
     /** 401 回调等非挂起场景使用 */
