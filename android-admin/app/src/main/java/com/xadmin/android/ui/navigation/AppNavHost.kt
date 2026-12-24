@@ -17,7 +17,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.xadmin.android.core.AppContainer
+import com.xadmin.android.ui.article.ArticleEditScreen
+import com.xadmin.android.ui.article.ArticleEditViewModel
+import com.xadmin.android.ui.article.ArticleListScreen
+import com.xadmin.android.ui.article.ArticleListViewModel
 import com.xadmin.android.ui.components.PlaceholderScreen
+import com.xadmin.android.ui.dashboard.DashboardScreen
 import com.xadmin.android.ui.login.LoginScreen
 import com.xadmin.android.ui.login.LoginViewModel
 
@@ -67,10 +72,17 @@ fun AppNavHost(
             )
         }
         composable(Route.Dashboard.route) {
-            PlaceholderScreen("仪表盘", "统计 / 最近更新 / 一键生成静态站，下一步实现")
+            DashboardScreen(onNavigate = { navController.navigate(it) })
         }
         composable(Route.Articles.route) {
-            PlaceholderScreen("文章列表", "分页 / 筛选 / 搜索 / 下拉刷新，下一步实现")
+            val viewModel: ArticleListViewModel =
+                viewModel(factory = ArticleListViewModel.factory(container))
+            ArticleListScreen(
+                viewModel = viewModel,
+                onEdit = { id -> navController.navigate(Route.ArticleEdit.create(id = id)) },
+                onCreate = { navController.navigate(Route.ArticleEdit.create()) },
+                onEditDraft = { draft -> navController.navigate(Route.ArticleEdit.create(draft = draft)) },
+            )
         }
         composable(
             route = Route.ArticleEdit.route,
@@ -85,11 +97,17 @@ fun AppNavHost(
                 },
             ),
         ) {
-            PlaceholderScreen("编辑文章", "Markdown 编辑与预览 / 封面上传 / 分类标签，下一步实现")
+            val viewModel: ArticleEditViewModel =
+                viewModel(factory = ArticleEditViewModel.factory(container))
+            ArticleEditScreen(
+                viewModel = viewModel,
+                server = container.sessionManager.server(),
+                onBack = { navController.popBackStack() },
+            )
         }
-        composable(Route.Categories.route) { PlaceholderScreen("分类管理") }
-        composable(Route.Tags.route) { PlaceholderScreen("标签管理") }
-        composable(Route.Media.route) { PlaceholderScreen("媒体库") }
-        composable(Route.Settings.route) { PlaceholderScreen("设置") }
+        composable(Route.Categories.route) { PlaceholderScreen("分类管理", "下一步实现") }
+        composable(Route.Tags.route) { PlaceholderScreen("标签管理", "下一步实现") }
+        composable(Route.Media.route) { PlaceholderScreen("媒体库", "下一步实现") }
+        composable(Route.Settings.route) { PlaceholderScreen("设置", "下一步实现") }
     }
 }
