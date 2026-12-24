@@ -22,6 +22,7 @@ import com.xadmin.android.ui.article.ArticleEditViewModel
 import com.xadmin.android.ui.article.ArticleListScreen
 import com.xadmin.android.ui.article.ArticleListViewModel
 import com.xadmin.android.ui.dashboard.DashboardScreen
+import com.xadmin.android.ui.dashboard.DashboardViewModel
 import com.xadmin.android.ui.login.LoginScreen
 import com.xadmin.android.ui.login.LoginViewModel
 import com.xadmin.android.ui.media.MediaScreen
@@ -79,7 +80,12 @@ fun AppNavHost(
             )
         }
         composable(Route.Dashboard.route) {
-            DashboardScreen(onNavigate = { navController.navigate(it) })
+            val viewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.factory(container))
+            DashboardScreen(
+                viewModel = viewModel,
+                onNavigate = { navController.navigate(it) },
+                onEditArticle = { id -> navController.navigate(Route.ArticleEdit.create(id = id)) },
+            )
         }
         composable(Route.Articles.route) {
             val viewModel: ArticleListViewModel =
