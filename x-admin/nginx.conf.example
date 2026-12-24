@@ -22,6 +22,18 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
+    # ---- API（PHP，供任意语言/框架的外部系统调用）----
+    location ^~ /x-admin/api/ {
+        # 路径式路由（/x-admin/api/v1/contents/1）回落到入口脚本
+        try_files $uri $uri/ /x-admin/api/index.php?$query_string;
+
+        fastcgi_index  index.php;
+        fastcgi_param  SCRIPT_FILENAME $document_root/x-admin/api/index.php;
+        fastcgi_param  SCRIPT_NAME     /x-admin/api/index.php;
+        include        fastcgi_params;
+        # fastcgi_pass   127.0.0.1:9000;
+    }
+
     # ---- 后台（PHP）----
     location /x-admin/admin/ {
         # 允许 PHP 解析（按你的 PHP-FPM 配置调整）

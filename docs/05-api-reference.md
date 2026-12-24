@@ -20,6 +20,77 @@ curl -H "Authorization: Bearer <token>" \
   "https://example.com/x-admin/api/index.php?r=contents&status=published&per_page=5"
 ```
 
+### 部署要点
+
+- 响应始终为 `application/json; charset=utf-8`，且已开启 `ob_start` 隔离，PHP 警告不会混入响应体
+- 致命错误也返回 JSON：`{"ok":false,"error":{"status":500,...}}`
+- Apache：`x-admin/api/.htaccess` 已内置 Authorization 透传与路径式路由，无需额外配置
+- Nginx：需为 `/x-admin/api/` 增加 PHP 解析块（见 `x-admin/nginx.conf.example`），否则请求会被 `deny all` 拦截
+- 自定义请求头：`OPTIONS` 预检会回显 `Access-Control-Request-Headers`，任意前端框架的自定义头均可通过
+- 非 2xx 响应同样带 CORS 头，浏览器可直接读取错误信息
+- 请求体必须为 UTF-8 编码，否则返回 `400 invalid_encoding` 并指出字段名
+
+### 多语言调用示例
+
+JavaScript（浏览器 / Node，任意框架通用）：
+
+```js
+const res = await fetch('https://example.com/x-admin/api/index.php?r=contents&per_page=5', {
+  headers: { Authorization: 'Bearer ' + token },
+});
+const { ok, data, error } = await res.json();
+if (!ok) throw new Error(error.message);
+console.log(data.items);
+```
+
+Python（requests）：
+
+```python
+import requests
+r = requests.get("https://example.com/x-admin/api/index.php",
+                 params={"r": "contents", "per_page": 5},
+                 headers={"Authorization": f"Bearer {token}"}, timeout=10)
+r.raise_for_status()
+print(r.json()["data"]["items"])
+```
+
+Go：
+
+```go
+req, _ := http.NewRequest("GET", "https://example.com/x-admin/api/index.php?r=site", nil)
+req.Header.Set("Authorization", "Bearer "+token)
+resp, err := http.DefaultClient.Do(req)
+if err != nil { log.Fatal(err) }
+defer resp.Body.Close()
+var out struct {
+    OK   bool                   `json:"ok"`
+    Data map[string]interface{} `json:"data"`
+}
+if err := json.NewDecoder(resp.Body).Decode(&out); err != nil { log.Fatal(err) }
+```
+
+Java（JDK 11+ HttpClient）：
+
+```java
+HttpRequest req = HttpRequest.newBuilder()
+    .uri(URI.create("https://example.com/x-admin/api/index.php?r=site"))
+    .header("Authorization", "Bearer " + token)
+    .GET().build();
+String body = HttpClient.newHttpClient()
+    .send(req, HttpResponse.BodyHandlers.ofString()).body();
+```
+
+PHP（cURL）：
+
+```php
+$ch = curl_init('https://example.com/x-admin/api/index.php?r=contents&per_page=5');
+curl_setopt_array($ch, [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $token],
+]);
+$json = json_decode(curl_exec($ch), true);
+```
+
 ### 响应格式
 
 ```json
