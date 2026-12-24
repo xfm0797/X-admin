@@ -11,7 +11,10 @@ import com.xadmin.android.data.repository.DashboardRepository
 import com.xadmin.android.data.repository.MediaRepository
 import com.xadmin.android.data.repository.SettingsRepository
 import com.xadmin.android.data.repository.TaxonomyRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 
 /**
  * 手动依赖注入容器（不引入 Hilt）。
@@ -28,9 +31,16 @@ class AppContainer(context: Context) {
 
     @Volatile private var cachedApi: Pair<String, XAdminApi>? = null
 
+    init {
+        // 预热会话缓存：避免冷启动后首次 api() 在主线程用 runBlocking 读 DataStore
+        CoroutineScope(Dispatchers.IO).launch {
+            sessionManager.server()
+            sessionManager.apiBase()
+        }
+    }
+
     fun api(): XAdminApi {
-        val server = sessionManager.server()
-        val base = sessionManager.apiBase().ifBlank { ApiClient.baseUrl(server) }
+        val base = sessionManager.apiBase().ifBlank { ApiClient.baseUrl(sessionManager.server()) }
         cachedApi?.let { if (it.first == base) return it.second }
         val created = ApiClient.createForBase(
             base = base,
