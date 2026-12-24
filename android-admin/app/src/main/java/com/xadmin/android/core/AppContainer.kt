@@ -8,6 +8,7 @@ import com.xadmin.android.core.storage.SessionManager
 import com.xadmin.android.data.local.AppDatabase
 import com.xadmin.android.data.repository.AuthRepository
 import com.xadmin.android.data.repository.ContentRepository
+import com.xadmin.android.data.repository.DashboardRepository
 import com.xadmin.android.data.repository.MediaRepository
 import com.xadmin.android.data.repository.SettingsRepository
 import com.xadmin.android.data.repository.TaxonomyRepository
@@ -58,6 +59,7 @@ class AppContainer(context: Context) {
     val taxonomyRepository: TaxonomyRepository by lazy { TaxonomyRepository(this) }
     val mediaRepository: MediaRepository by lazy { MediaRepository(this) }
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(this) }
+    val dashboardRepository: DashboardRepository by lazy { DashboardRepository(this) }
 
     val database: AppDatabase by lazy { AppDatabase.get(context) }
 }
