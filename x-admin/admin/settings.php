@@ -24,9 +24,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('ok','生成设置已保存');
     }
     elseif ($sec === 'api') {
-        if (post('act','') === 'api_reset') {
+        $act = post('act','');
+        if ($act === 'api_reset') {
             set_setting('api_token', bin2hex(random_bytes(24)));
             flash('ok','API Token 已重置，旧 Token 立即失效');
+        } elseif ($act === 'api_public') {
+            set_setting('api_public', post('api_public','0') === '1' ? '1' : '0');
+            flash('ok','只读公开接口设置已保存');
         }
         redirect('settings.php#api');
     }
@@ -118,6 +122,30 @@ $apiBase = rtrim(str_replace('\\','/', dirname(dirname($_SERVER['SCRIPT_NAME'] ?
   <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="section" value="api"><input type="hidden" name="act" value="api_reset">
     <button class="btn btn-warn" type="submit" data-confirm="重置后旧 Token 立即失效，确定继续？">重置 Token</button>
   </form>
+
+  <hr style="border:none;border-top:1px solid #eee;margin:16px 0">
+  <h3 style="margin:0 0 8px">只读公开接口（供 Vue / HTML 等公开前端使用）</h3>
+  <p style="color:#6b7280;font-size:13px;margin:0 0 12px">
+    无需 Token，仅返回<strong>已发布</strong>内容与栏目数据，不含草稿、Markdown 源文和站点设置，可直接在浏览器中调用。
+    示例：<code><?= e($apiBase) ?>index.php?r=public/contents</code>
+  </p>
+  <form method="post">
+    <?= Auth::csrfField() ?><input type="hidden" name="section" value="api"><input type="hidden" name="act" value="api_public">
+    <div class="form-row">
+      <label><input type="checkbox" name="api_public" value="1" <?= setting('api_public','1') === '1' ? 'checked' : '' ?>> 开启只读公开接口（<code>?r=public/*</code>，仅 GET）</label>
+    </div>
+    <button class="btn btn-primary" type="submit">保存公开接口设置</button>
+  </form>
+  <table style="margin-top:12px">
+    <thead><tr><th>路径（均只需 GET，无需 Token）</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>?r=public/site</code></td><td>站点名称/描述等公开信息与已发布内容统计</td></tr>
+      <tr><td><code>?r=public/contents</code></td><td>已发布内容列表，支持 type/category_id/tag_id/q/slug/page/per_page</td></tr>
+      <tr><td><code>?r=public/contents/{id}</code></td><td>已发布内容详情（草稿返回 404）</td></tr>
+      <tr><td><code>?r=public/categories</code> / <code>?r=public/tags</code></td><td>分类与标签（仅统计已发布文章数）</td></tr>
+      <tr><td><code>?r=public/menus</code> / <code>?r=public/links</code></td><td>启用的导航菜单与友情链接</td></tr>
+    </tbody>
+  </table>
   <table style="margin-top:16px">
     <thead><tr><th>方法</th><th>路径</th><th>说明</th></tr></thead>
     <tbody>

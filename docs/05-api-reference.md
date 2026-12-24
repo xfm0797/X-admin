@@ -166,6 +166,54 @@ curl -X POST "https://example.com/x-admin/api/index.php?r=uploads" \
 - `menus`、`links` 的写操作会全量重建（导航与页脚出现在所有页面）
 - Token 即全权管理凭据，API 不区分角色权限；泄露后请在后台立即重置
 
+## 只读公开接口（免 Token，供公开前端使用）
+
+Vue / React / 纯 HTML 等公开网站应使用 `public/*` 接口取数，**不要把管理 Token 写进前端代码**。
+
+- 开关：后台「系统设置 → API 访问 → 只读公开接口」，默认开启；关闭后返回 403
+- 仅支持 `GET`，其他方法返回 405；无需任何认证头
+- 只返回 `status=published` 的内容，草稿详情返回 404，列表中的 `status` 参数被忽略
+- 字段白名单：不返回 `content_md`、`status`、`author_id`、站点设置与 Token
+- 分类/标签的文章计数只统计已发布文章；菜单/友链只返回启用项
+
+| 路径 | 说明 |
+| --- | --- |
+| `?r=public/site` | 站点名称/描述/关键词/URL/备案号 + 已发布内容统计 |
+| `?r=public/contents` | 已发布内容列表，支持 `type`、`category_id`、`tag_id`、`q`、`slug`、`page`、`per_page` |
+| `?r=public/contents/{id}` | 已发布内容详情（草稿返回 404） |
+| `?r=public/categories` | 分类列表（含已发布文章数） |
+| `?r=public/tags` | 标签列表（含已发布文章数） |
+| `?r=public/menus` | 启用的导航菜单 |
+| `?r=public/links` | 启用的友情链接 |
+
+内容条目字段：`id / type / title / slug / url / excerpt / content_html / cover / category_id / category_name / published_at / views / tags[]`。
+`url` 为对应静态页路径（`article/{slug}.html` 或 `page/{slug}.html`），`cover` 为相对路径，需自行拼站点前缀。
+
+纯 HTML 示例（无需 Token）：
+
+```html
+<ul id="list"></ul>
+<script>
+fetch('https://example.com/x-admin/api/index.php?r=public/contents&type=article&per_page=10')
+  .then(r => r.json())
+  .then(({ data }) => {
+    document.getElementById('list').innerHTML = data.items.map(a =>
+      `<li><a href="/${a.url}">${a.title}</a><p>${a.excerpt}</p></li>`).join('');
+  });
+</script>
+```
+
+Vue 3 示例：
+
+```js
+const { data } = await fetch(
+  'https://example.com/x-admin/api/index.php?r=public/contents&type=article&per_page=10'
+).then(r => r.json());
+articles.value = data.items;   // 响应式渲染，字段同上
+```
+
+按 slug 取单篇：`?r=public/contents&slug=hello`，返回列表结构，取 `items[0]` 即可。
+
 ## Database 类
 
 数据库操作封装，基于 PDO + SQLite3。通过 `db()` 全局函数获取单例。
